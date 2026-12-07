@@ -1,7 +1,17 @@
 import Store, { Schema } from "electron-store";
+import { DEFAULT_KEY_IMAGE_RECORDS } from "../shared/imageAssets.ts";
+import { MAX_NINE_SLICE_INSET } from "../shared/keyAppearance.ts";
 import { LayoutItemData, LayoutItemImage } from "@shared/types";
 
 const mouseSpeedSensitivityRange = { min: 1, max: 100 } as const;
+
+const nineSliceSchema = {
+  type: "object" as const,
+  properties: Object.fromEntries(["top", "right", "bottom", "left"].map((edge) => [
+    edge, { type: "integer", minimum: 0, maximum: MAX_NINE_SLICE_INSET }
+  ])),
+  required: ["top", "right", "bottom", "left"]
+};
 
 type ConfigSchema = {
   layouts: {
@@ -105,6 +115,21 @@ const schema: Schema<ConfigSchema> = {
               },
               shadow: {
                 type: "boolean"
+              },
+              appearance: {
+                type: "object",
+                properties: {
+                  type: { type: "string", enum: ["standard", "image"] },
+                  nineSlice: {
+                    type: "object",
+                    properties: {
+                      keyDefault: nineSliceSchema,
+                      keyActive: nineSliceSchema
+                    },
+                    additionalProperties: false
+                  }
+                },
+                required: ["type"]
               },
               buttonOverlays: {
                 type: "object",
@@ -232,6 +257,14 @@ export const store = new Store({
   },
   ...(configDirectory ? { cwd: configDirectory } : {})
 });
+
+const registeredImages = store.get("images");
+const missingDefaultImages = DEFAULT_KEY_IMAGE_RECORDS.filter(
+  (image) => !registeredImages.some((registered) => registered.id === image.id)
+);
+if (missingDefaultImages.length) {
+  store.set("images", [...registeredImages, ...missingDefaultImages]);
+}
 
 export const getStore = () => store.store;
 

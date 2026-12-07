@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { Icon } from "@iconify/vue";
 import type { LayoutData } from "@shared/types";
+import { getStoredImageSource } from "@shared/imageAssets";
 
 const props = defineProps<{
   layout?: LayoutData;
@@ -115,7 +116,7 @@ const clearBackgroundImage = (): void => {
     >
       <img
         v-if="props.layout.background.image"
-        :src="`media://images/${props.layout.background.image}.png`"
+        :src="getStoredImageSource(props.layout.background.image)"
         alt=""
       />
       <span v-else class="background-image-placeholder">

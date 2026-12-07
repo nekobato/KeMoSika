@@ -1,10 +1,11 @@
 import { app, nativeImage } from "electron";
 import path from "path";
 import fs from "fs";
+import { isSvgImageData } from "../image-data.ts";
+import { resolveStoredImagePath } from "../image-files.ts";
 
 export const userDataPath = app.getPath("userData");
 export const imagePath = path.join(userDataPath, "images");
-const imageFileNamePattern = /^[a-zA-Z0-9_-]+\.png$/;
 
 /**
  * Returns candidate directories for bundled default image assets.
@@ -54,56 +55,39 @@ ensureDefaultImages();
  * Resolves a stored image file name to a path inside the image directory.
  */
 export function resolveImageFilePath(name: string): string {
-  if (!imageFileNamePattern.test(name)) {
-    throw new Error("Invalid image file name");
-  }
-
-  const root = path.resolve(imagePath);
-  const target = path.resolve(root, name);
-  const relative = path.relative(root, target);
-
-  if (relative.startsWith("..") || path.isAbsolute(relative)) {
-    throw new Error("Invalid image file path");
-  }
-
-  return target;
+  return resolveStoredImagePath(imagePath, name);
 }
 
 /**
- * Copies a local image file into the app image directory as a PNG.
+ * Copies an SVG or a raster image into the app image directory.
  */
 export function saveImage(imageId: string, targetImagePath: string) {
-  const image = nativeImage.createFromPath(targetImagePath);
-  if (image.isEmpty()) {
-    throw new Error("Invalid image file");
-  }
-  const buffer = image.toPNG();
-  const fileName = `${imageId}.png`;
-  const filePath = resolveImageFilePath(fileName);
-  fs.writeFileSync(filePath, buffer);
-
-  return fileName;
+  return saveImageBuffer(imageId, fs.readFileSync(targetImagePath));
 }
 
 /**
- * Saves an image buffer into the app image directory as a PNG.
+ * Preserves SVG source; stores raster images as PNG, as in older versions.
  */
 export function saveImageBuffer(
   imageId: string,
   data: ArrayBuffer | Buffer | Uint8Array
 ) {
   const sourceBuffer =
-    data instanceof Buffer
+    Buffer.isBuffer(data)
       ? data
-      : Buffer.isBuffer(data)
-        ? data
-        : data instanceof ArrayBuffer
-          ? Buffer.from(data)
-          : Buffer.from(data);
+      : data instanceof ArrayBuffer
+        ? Buffer.from(data)
+        : Buffer.from(data.buffer, data.byteOffset, data.byteLength);
+
+  if (isSvgImageData(sourceBuffer)) {
+    const fileName = `${imageId}.svg`;
+    fs.writeFileSync(resolveImageFilePath(fileName), sourceBuffer);
+    return fileName;
+  }
 
   const image = nativeImage.createFromBuffer(sourceBuffer);
   if (image.isEmpty()) {
-    throw new Error("Invalid image buffer");
+    throw new Error("画像を読み込めませんでした。PNG、JPEG または SVG を選択してください。");
   }
   const buffer = image.toPNG();
   const fileName = `${imageId}.png`;

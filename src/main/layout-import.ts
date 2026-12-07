@@ -15,15 +15,16 @@ import {
   layoutExportSchemaVersion,
   type LayoutExportImageFile,
   type LayoutExportManifest
-} from "./layout-export";
-import { parseLayoutData } from "./validation";
+} from "./layout-export.ts";
+import { parseLayoutData } from "./validation.ts";
+import { assertStoredImageData } from "./image-data.ts";
+import { imageFileNamePattern } from "../shared/imageAssets.ts";
 
 const manifestFileName = "manifest.json";
 const layoutFileName = "layout.json";
 const maxImportTextLength = 10 * 1024 * 1024;
 const imageIdPattern = /^[a-zA-Z0-9_-]+$/;
-const imagePathPattern = /^images\/[a-zA-Z0-9_-]+\.png$/;
-const pngSignature = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
+const imagePathPattern = /^images\/[a-zA-Z0-9_-]+\.(png|svg)$/;
 const archiveExtensions = new Set([layoutExportExtension, ".zip"]);
 
 export type LayoutImportSourceType = "archive" | "directory";
@@ -105,7 +106,7 @@ export const readLayoutImportPackageFromArchive = (
     if (!data) {
       throw new Error(`画像ファイル ${image.path} が見つかりません。`);
     }
-    assertPngData(data, image.path);
+    assertStoredImageData(data, image.path);
 
     return {
       ...image,
@@ -177,7 +178,7 @@ const readLayoutImportPackageFromDirectory = async (
           throw new Error(`画像ファイル ${image.path} が見つかりません。`);
         }
       );
-      assertPngData(data, image.path);
+      assertStoredImageData(data, image.path);
 
       return {
         ...image,
@@ -256,7 +257,7 @@ const assertManifest: (value: unknown) => asserts value is LayoutExportManifest 
     "KeMoSika のレイアウトではありません。"
   );
   assertImportPayload(
-    value.schemaVersion === layoutExportSchemaVersion,
+    value.schemaVersion === 1 || value.schemaVersion === 2 || value.schemaVersion === layoutExportSchemaVersion,
     "対応していないレイアウト形式です。"
   );
   assertImportPayload(isRecord(value.files), "manifest.json が不正です。");
@@ -293,12 +294,11 @@ const assertManifestImage: (
     `${fieldName} の ID が不正です。`
   );
   assertImportPayload(
-    typeof value.fileName === "string" &&
-      path.basename(value.fileName) === value.fileName,
+    typeof value.fileName === "string" && imageFileNamePattern.test(value.fileName),
     `${fieldName} のファイル名が不正です。`
   );
   assertImportPayload(
-    typeof value.path === "string" && imagePathPattern.test(value.path),
+    value.path === `images/${value.fileName}`,
     `${fieldName} のパスが不正です。`
   );
 };
@@ -322,16 +322,6 @@ const resolveImportPath = (rootPath: string, entryPath: string): string => {
   );
 
   return target;
-};
-
-/**
- * Checks the PNG file signature before importing an image.
- */
-const assertPngData = (data: Uint8Array, fileName: string): void => {
-  const hasPngSignature = pngSignature.every(
-    (byte, index) => data[index] === byte
-  );
-  assertImportPayload(hasPngSignature, `${fileName} は PNG 画像ではありません。`);
 };
 
 /**

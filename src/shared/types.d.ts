@@ -5,6 +5,22 @@ export type MouseButtonName = "left" | "right" | "middle" | "x1" | "x2";
 export type MouseButtonCode = 1 | 2 | 3 | 4 | 5;
 export type ScrollDirection = "up" | "down" | "left" | "right";
 
+export type KeyboardKeyImageState = "keyDefault" | "keyActive";
+
+/** Insets measured in the source image's intrinsic pixels. */
+export type NineSliceInsets = {
+  top: number;
+  right: number;
+  bottom: number;
+  left: number;
+};
+
+export type KeyboardKeyAppearance = {
+  type: "standard" | "image";
+  /** An absent state uses ordinary image stretching. */
+  nineSlice?: Partial<Record<KeyboardKeyImageState, NineSliceInsets>>;
+};
+
 export type KeyboardKeyTextData = {
   isVisible: boolean;
   /** Current normal-state text. Older layouts may only have `character`. */
@@ -35,6 +51,8 @@ export type KeyboardKeyData = {
   y: number;
   rotation: number;
   shadow?: boolean;
+  /** Older layouts infer this from their standard or custom image references. */
+  appearance?: KeyboardKeyAppearance;
   images: {
     keyDefault: string;
     keyActive: string;

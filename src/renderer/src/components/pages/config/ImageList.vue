@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from "vue";
+import { showErrorMessage } from "@/services/message";
 import type { LayoutItemImage } from "@shared/types";
 import type {
   ImageSelectionPayload,
@@ -25,7 +26,10 @@ const saveImage = async (file: File) => {
     await window.kemosikaApi.saveImageBuffer({ buffer });
     emit("update");
   } catch (error) {
-    console.error("Failed to save image:", error);
+    showErrorMessage({
+      title: "画像のアップロードに失敗しました",
+      detail: error instanceof Error ? error.message : "PNG、JPEG または SVG を選択してください。",
+    });
   }
 };
 

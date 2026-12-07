@@ -42,6 +42,7 @@ import { useEditItemByKey } from "@/composables/edit/useEditItemByKey";
 import { showErrorMessage } from "@/services/message";
 import router from "@/router";
 import { createLayoutBackgroundStyle } from "@/utils/layoutBackground";
+import { replaceKeyImage } from "@shared/keyAppearance";
 import type { LayerSelectionRequest } from "@/utils/layerOrder";
 
 const route = useRoute();
@@ -610,7 +611,7 @@ const onSelectImage = async ({
     if (item.type === "key") {
       const keyItem = item as KeyboardKeyData;
       if (type === "keyDefault" || type === "keyActive") {
-        keyItem.images[type] = imageId;
+        Object.assign(keyItem, replaceKeyImage(keyItem, type, imageId));
       }
     } else if (item.type === "mouse") {
       const mouseItem = item as MouseData;

@@ -15,7 +15,7 @@ import { EventType, UiohookKey, uIOhook } from "uiohook-napi";
 import * as store from "./store";
 import { initSentry } from "./utils/sentry";
 import { getAppSettings, setErrorReportingEnabled } from "./settings";
-import { deleteImage, saveImageBuffer } from "./utils/image";
+import { deleteImage, imagePath, saveImageBuffer } from "./utils/image";
 import { listSystemFonts } from "./utils/font";
 import { nanoid } from "nanoid/non-secure";
 import { createEditorWindow } from "./windows/editor-wIndow";
@@ -56,6 +56,7 @@ import {
 } from "./keyboard-lock-state";
 import { createMouseButtonNormalizer } from "./mouse-button-normalizer";
 import { normalizeVisualizerInput } from "./input-normalizer";
+import { DEFAULT_KEY_IMAGE_RECORDS } from "../shared/imageAssets.ts";
 
 initSentry();
 
@@ -267,7 +268,7 @@ app
   })
   .then(setMenu)
   .then(() => {
-    registerMediaProtocol();
+    registerMediaProtocol(() => store.getStore().images ?? []);
 
     handleRendererInvoke("uiohook:start", async () => {
       console.log("uiohook:start");
@@ -376,6 +377,7 @@ app
       const archiveResult = await writeLayoutExportArchive({
         layout,
         images: store.getStore().images || [],
+        imageDirectory: imagePath,
         outputPath: saveResult.filePath
       });
 
@@ -431,6 +433,9 @@ app
 
     handleRendererInvoke("image:delete", async (_, payload) => {
       const id = parseId(payload);
+      if (DEFAULT_KEY_IMAGE_RECORDS.some((image) => image.id === id)) {
+        throw new Error("初期画像は削除できません。キー設定から画像を差し替えてください。");
+      }
       const images = store.getStore().images || [];
       const index = images.findIndex((item) => item.id === id);
       if (index > -1) {

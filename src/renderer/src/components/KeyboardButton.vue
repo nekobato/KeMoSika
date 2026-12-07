@@ -2,6 +2,8 @@
 import { computed } from "vue";
 import type { KeyboardKeyData } from "@shared/types";
 import { resolveKeyboardKeyCharacter } from "@/utils/keyText";
+import { resolveKeySurface } from "@shared/keyAppearance";
+import KeyboardKeySurface from "./KeyboardKeySurface.vue";
 
 const props = withDefaults(
   defineProps<{
@@ -27,16 +29,23 @@ const buttonStyle = computed(() => {
   };
 });
 
+// Keep both images loaded so a press never briefly stretches a nine-slice skin.
+const normalSurface = computed(() => resolveKeySurface(props.keyData, false));
+const pressedSurface = computed(() => resolveKeySurface(props.keyData, true));
+
 const textStyle = computed(() => {
   if (!props.keyData.text) {
     return {};
   }
 
+  const textColor = props.keyData.text.color;
+  const isDefaultPressedText = props.isDown && !pressedSurface.value.imageId &&
+    textColor.trim().toLowerCase() === "#71d4fe";
   const style: Record<string, string> = {
     left: `${props.keyData.text.x}px`,
     top: `${props.keyData.text.y}px`,
     fontSize: `${props.keyData.text.size}px`,
-    color: props.keyData.text.color
+    color: isDefaultPressedText ? "#17252d" : textColor
   };
 
   const fontFamily = props.keyData.text.font?.trim();
@@ -56,35 +65,23 @@ const displayCharacter = computed(() => {
   });
 });
 
-const hasKeyImage = computed(
-  () => !!props.keyData.images.keyDefault
-);
-const keyDefaultImageSrc = computed(
-  () => `media://images/${props.keyData.images.keyDefault}.png`
-);
-const keyActiveImageSrc = computed(
-  () => `media://images/${props.keyData.images.keyActive}.png`
-);
 </script>
 
 <template>
   <button
     class="key"
-    :class="{
-      down: props.isDown,
-      'no-image': !hasKeyImage
-    }"
     :style="buttonStyle"
   >
-    <img
-      v-if="hasKeyImage"
-      class="key-image default"
-      :src="keyDefaultImageSrc"
+    <KeyboardKeySurface
+      :class="{ 'is-hidden': props.isDown }"
+      :image-id="normalSurface.imageId"
+      :nine-slice="normalSurface.nineSlice"
     />
-    <img
-      v-if="hasKeyImage && props.keyData.images.keyActive"
-      class="key-image active"
-      :src="keyActiveImageSrc"
+    <KeyboardKeySurface
+      :class="{ 'is-hidden': !props.isDown }"
+      :image-id="pressedSurface.imageId"
+      :nine-slice="pressedSurface.nineSlice"
+      :is-down="true"
     />
     <span
       class="text"
@@ -102,46 +99,11 @@ const keyActiveImageSrc = computed(
   display: inline-flex;
   justify-content: center;
   align-items: center;
-  color: #71d4fe;
   width: 64px;
   height: 64px;
   text-align: center;
   border: none;
-
-  &.no-image {
-    background: #2f3336;
-    border: 1px solid rgba(255, 255, 255, 0.1);
-    border-radius: 12px;
-  }
-
-  .key-image.default {
-    visibility: visible;
-  }
-
-  .key-image.active {
-    visibility: hidden;
-  }
-
-  &.down {
-    color: #2f3336;
-    background: #71d4fe;
-
-    .key-image.default {
-      visibility: hidden;
-    }
-
-    .key-image.active {
-      visibility: visible;
-    }
-  }
-}
-
-.key-image {
-  width: 100%;
-  height: 100%;
-  object-fit: fill;
-  position: absolute;
-  z-index: 0;
+  padding: 0;
 }
 
 .text {
@@ -150,4 +112,6 @@ const keyActiveImageSrc = computed(
   margin: auto;
   z-index: 1;
 }
+
+.is-hidden { visibility: hidden; }
 </style>
