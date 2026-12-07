@@ -6,6 +6,7 @@ import { keyboardEventToInputCode } from "@/utils/key";
 import type { KeyboardKeyData, KeyActivationMode } from "@shared/types";
 import type { InputImageType } from "@/types/app";
 import KeyActivationCondition from "./KeyActivationCondition.vue";
+import KeyboardAppearanceConfig from "./KeyboardAppearanceConfig.vue";
 
 const props = defineProps({
   keyData: {
@@ -350,41 +351,11 @@ const selectImage = (type: InputImageType) => {
 
     <ElDivider />
 
-    <div class="section-title">キーボード画像</div>
-    <div class="image-grid">
-      <div class="image-cell">
-        <img
-          class="key-image"
-          v-if="keyData.images.keyDefault"
-          :src="`media://images/${keyData.images.keyDefault}.png`"
-          @click="selectImage('keyDefault')"
-        />
-        <div
-          class="key-image-placeholder"
-          v-else
-          @click="selectImage('keyDefault')"
-        >
-          <Icon class="icon" icon="mingcute:add-line" />
-          <span>デフォルト</span>
-        </div>
-      </div>
-      <div class="image-cell">
-        <img
-          class="key-image"
-          v-if="keyData.images.keyActive"
-          :src="`media://images/${keyData.images.keyActive}.png`"
-          @click="selectImage('keyActive')"
-        />
-        <div
-          class="key-image-placeholder"
-          v-else
-          @click="selectImage('keyActive')"
-        >
-          <Icon class="icon" icon="mingcute:add-line" />
-          <span>アクティブ</span>
-        </div>
-      </div>
-    </div>
+    <KeyboardAppearanceConfig
+      :key-data="keyData"
+      @change="emit('change', $event)"
+      @open-image-dialog="selectImage"
+    />
   </section>
 </template>
 
@@ -489,56 +460,5 @@ const selectImage = (type: InputImageType) => {
 .font-hint {
   font-size: 12px;
   color: #aeb6bd;
-}
-.key-image {
-  width: 100%;
-  height: 100px;
-  object-fit: contain;
-  cursor: pointer;
-  background: rgba(255, 255, 255, 0.04);
-  border: 1px solid rgba(255, 255, 255, 0.16);
-  border-radius: 6px;
-
-  &:hover {
-    border-color: #67c7d9;
-  }
-}
-.image-grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 8px;
-  margin-top: 8px;
-}
-.image-cell {
-  min-height: 100px;
-}
-.key-image-placeholder {
-  width: 100%;
-  height: 100%;
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
-  align-items: center;
-  cursor: pointer;
-  color: #aeb6bd;
-  background: rgba(255, 255, 255, 0.04);
-  border: 1px dashed rgba(255, 255, 255, 0.22);
-  border-radius: 6px;
-
-  &:hover {
-    background: rgba(103, 199, 217, 0.08);
-    border-color: #67c7d9;
-  }
-
-  .icon {
-    font-size: 24px;
-    color: #aeb6bd;
-  }
-
-  span {
-    margin-top: 4px;
-    font-size: 12px;
-    color: #cbd3da;
-  }
 }
 </style>

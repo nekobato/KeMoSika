@@ -42,6 +42,7 @@ import { useEditItemByKey } from "@/composables/edit/useEditItemByKey";
 import { showErrorMessage } from "@/services/message";
 import router from "@/router";
 import { createLayoutBackgroundStyle } from "@/utils/layoutBackground";
+import { replaceKeyImage } from "@shared/keyAppearance";
 import type { LayerSelectionRequest } from "@/utils/layerOrder";
 
 const route = useRoute();
@@ -116,7 +117,7 @@ const layoutPlacementStyle = computed(() => {
 });
 
 const layoutSizeLabel = computed(() =>
-  layout.value ? `${layout.value.width} x ${layout.value.height}` : "",
+  layout.value ? `${layout.value.width} × ${layout.value.height}` : "",
 );
 
 const selectionStatusLabel = computed(() =>
@@ -610,7 +611,7 @@ const onSelectImage = async ({
     if (item.type === "key") {
       const keyItem = item as KeyboardKeyData;
       if (type === "keyDefault" || type === "keyActive") {
-        keyItem.images[type] = imageId;
+        Object.assign(keyItem, replaceKeyImage(keyItem, type, imageId));
       }
     } else if (item.type === "mouse") {
       const mouseItem = item as MouseData;
@@ -746,8 +747,7 @@ onUnmounted(() => {
       <main class="edit-main" @click="onClickGround">
         <div class="canvas-status" v-if="layout">
           <strong class="canvas-status-name">{{ layout.name }}</strong>
-          <span class="canvas-status-pill">{{ layoutSizeLabel }}</span>
-          <span class="canvas-status-pill">{{ selectionStatusLabel }}</span>
+          <span class="canvas-status-meta">{{ layoutSizeLabel }} · {{ selectionStatusLabel }}</span>
         </div>
         <div
           class="preview"
@@ -983,7 +983,7 @@ onUnmounted(() => {
   z-index: 20;
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
   max-width: calc(100% - 32px);
   padding: 6px;
   color: #f4f6f8;
@@ -1005,14 +1005,13 @@ onUnmounted(() => {
   white-space: nowrap;
 }
 
-.canvas-status-pill {
+.canvas-status-meta {
   flex: 0 0 auto;
-  padding: 4px 6px;
-  color: #cfd6dd;
+  color: var(--kmsk-text-secondary);
   font-size: 11px;
+  font-variant-numeric: tabular-nums;
   line-height: 1;
-  background: rgba(255, 255, 255, 0.08);
-  border-radius: 6px;
+  white-space: nowrap;
 }
 
 .preview {

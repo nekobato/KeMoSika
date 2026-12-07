@@ -9,10 +9,14 @@ import type {
   MouseData
 } from "@shared/types";
 import { mouseButtonNames } from "./mouse-buttons.ts";
-import { resolveImageFilePath } from "./utils/image";
+import { normalizeKeyboardKeyAppearance } from "../shared/keyAppearance.ts";
+import {
+  resolveStoredImageFileName,
+  resolveStoredImagePath
+} from "./image-files.ts";
 
 export const layoutExportAppName = "KeMoSika";
-export const layoutExportSchemaVersion = 1;
+export const layoutExportSchemaVersion = 3;
 export const layoutExportExtension = ".kemosika-layout";
 const zipMtime = new Date("1980-01-01T00:00:00.000Z");
 const imageIdPattern = /^[a-zA-Z0-9_-]+$/;
@@ -28,7 +32,7 @@ export type LayoutExportImageFile = {
 };
 
 export type LayoutExportManifest = {
-  schemaVersion: typeof layoutExportSchemaVersion;
+  schemaVersion: 1 | 2 | typeof layoutExportSchemaVersion;
   app: typeof layoutExportAppName;
   exportedAt: string;
   layout: {
@@ -51,6 +55,7 @@ type ResolvedExportImage = LayoutExportImageFile & {
 export type LayoutExportArchiveInput = {
   layout: LayoutData;
   images: LayoutItemImage[];
+  imageDirectory: string;
   outputPath: string;
   exportedAt?: Date;
 };
@@ -109,6 +114,7 @@ export const collectLayoutImageIds = (layout: LayoutData): string[] => {
 export const writeLayoutExportArchive = async ({
   layout,
   images,
+  imageDirectory,
   outputPath,
   exportedAt = new Date()
 }: LayoutExportArchiveInput): Promise<LayoutExportArchiveResult> => {
@@ -116,7 +122,8 @@ export const writeLayoutExportArchive = async ({
   const targetPath = ensureLayoutExportFilePath(outputPath);
   const referencedImages = await resolveReferencedImages(
     collectLayoutImageIds(normalizedLayout),
-    images
+    images,
+    imageDirectory
   );
   const manifest = createManifest(normalizedLayout, referencedImages, exportedAt);
   const archive = createArchive(normalizedLayout, manifest, referencedImages);
@@ -139,7 +146,9 @@ const normalizeLayoutForExport = (layout: LayoutData): LayoutData => ({
     image: layout.background?.image ?? defaultBackground.image
   },
   keys: layout.keys.map((item) => {
-    if (item.type !== "mouse") return item;
+    if (item.type === "key") {
+      return normalizeKeyboardKeyAppearance(item);
+    }
 
     return {
       ...item,
@@ -206,17 +215,17 @@ const collectMouseImageIds = (
 };
 
 /**
- * Resolves image identifiers to archive entries and reads their PNG data.
+ * Resolves image identifiers to archive entries without rasterizing SVG data.
  */
 const resolveReferencedImages = async (
   imageIds: string[],
-  images: LayoutItemImage[]
+  images: LayoutItemImage[],
+  imageDirectory: string
 ): Promise<ResolvedExportImage[]> => {
-  const imageById = new Map(images.map((image) => [image.id, image]));
   const resolvedImages = await Promise.all(
     imageIds.map(async (imageId): Promise<ResolvedExportImage | null> => {
-      const fileName = imageById.get(imageId)?.fileName ?? `${imageId}.png`;
-      const filePath = resolveImageFilePath(fileName);
+      const fileName = resolveStoredImageFileName(imageDirectory, imageId, images);
+      const filePath = resolveStoredImagePath(imageDirectory, fileName);
 
       try {
         const data = await readFile(filePath);
@@ -250,7 +259,11 @@ const createManifest = (
   images: LayoutExportImageFile[],
   exportedAt: Date
 ): LayoutExportManifest => ({
-  schemaVersion: layoutExportSchemaVersion,
+  schemaVersion: layout.keys.some((item) => item.type === "key" && (
+    item.appearance?.type === "standard" || Object.keys(item.appearance?.nineSlice ?? {}).length > 0
+  ))
+    ? layoutExportSchemaVersion
+    : images.some((image) => image.fileName.endsWith(".svg")) ? 2 : 1,
   app: layoutExportAppName,
   exportedAt: exportedAt.toISOString(),
   layout: {

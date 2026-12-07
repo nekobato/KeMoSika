@@ -21,7 +21,7 @@ test("creates background CSS variables from layout settings", () => {
     {
       "--layout-background-color": "#123456",
       "--layout-background-image":
-        'url("media://images/background-image.png")',
+        'url("media://images/background-image")',
     },
   );
 });

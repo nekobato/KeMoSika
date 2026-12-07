@@ -811,8 +811,13 @@ const handleNodeSelect = async (node: LayoutTreeNode) => {
 }
 
 :deep(.el-tree-node.is-current > .el-tree-node__content) {
-  background: var(--color-teal-400);
-  color: #000;
+  background: var(--kmsk-selection);
+  color: var(--kmsk-text);
+}
+
+:deep(.el-tree-node:focus-visible > .el-tree-node__content) {
+  outline: 2px solid var(--kmsk-accent);
+  outline-offset: -2px;
 }
 
 :deep(.el-tree-node__content:hover) {

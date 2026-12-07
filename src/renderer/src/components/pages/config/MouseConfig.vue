@@ -2,6 +2,7 @@
 import { computed } from "vue";
 import type { PropType } from "vue";
 import { Icon } from "@iconify/vue";
+import { getStoredImageSource } from "@shared/imageAssets";
 import type { MouseData } from "@shared/types";
 import type {
   MouseBodyImageType,
@@ -223,7 +224,7 @@ const selectImage = (type: MouseImageType) => {
         <img
           class="mouse-image"
           v-if="mouseData.ring.images[type.key]"
-          :src="`media://images/${mouseData.ring.images[type.key]}.png`"
+          :src="getStoredImageSource(mouseData.ring.images[type.key])"
           @click="selectImage(type.key as MouseImageType)"
         />
         <div
@@ -246,7 +247,7 @@ const selectImage = (type: MouseImageType) => {
         <img
           class="mouse-image"
           v-if="mouseImagePreview.baseImageId"
-          :src="`media://images/${mouseImagePreview.baseImageId}.png`"
+          :src="getStoredImageSource(mouseImagePreview.baseImageId)"
           @click="selectImage(type.key as MouseImageType)"
         />
         <div
@@ -269,7 +270,7 @@ const selectImage = (type: MouseImageType) => {
         <img
           class="mouse-image"
           v-if="type.imageId"
-          :src="`media://images/${type.imageId}.png`"
+          :src="getStoredImageSource(type.imageId)"
           :alt="type.label"
           :title="type.label"
           @click="selectImage(type.key as MouseImageType)"

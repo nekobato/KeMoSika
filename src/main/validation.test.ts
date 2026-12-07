@@ -64,6 +64,23 @@ test("defaults legacy key activation mode to any", () => {
   }
 });
 
+test("validates persisted standard and per-state nine-slice settings", () => {
+  const appearance = { type: "image", nineSlice: { keyDefault: { top: 8, right: 12, bottom: 8, left: 12 } } };
+  const parsed = parseLayoutData({ ...legacyLayout, keys: [{ ...legacyLayout.keys[0], appearance }] });
+  assert.ok(parsed.keys[0].type === "key");
+  assert.deepEqual(parsed.keys[0].appearance, appearance);
+  for (const bad of [
+    { type: "unknown" },
+    { type: "image", nineSlice: [] },
+    { type: "image", nineSlice: { keyLocked: { top: 1, right: 1, bottom: 1, left: 1 } } },
+    ...[-1, NaN, Infinity, 0.5, 100_001, "8", undefined].map((top) => ({
+      type: "image", nineSlice: { keyDefault: { top, right: 8, bottom: 8, left: 8 } }
+    }))
+  ]) {
+    assert.throws(() => parseLayoutData({ ...legacyLayout, keys: [{ ...legacyLayout.keys[0], appearance: bad }] }), /appearance/);
+  }
+});
+
 test("rejects unsupported key activation modes", () => {
   assert.throws(
     () =>

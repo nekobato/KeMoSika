@@ -13,6 +13,7 @@ import { nanoid } from "nanoid/non-secure";
 import { toRawDeep } from "./utils/toRawDeep";
 import { builtInLayouts, builtInLayoutTree } from "@/constants/defaultLayouts";
 import { DEFAULT_MOUSE_SPEED_SENSITIVITY } from "@/constants/mouseMotion";
+import { normalizeKeyboardKeyAppearance } from "@shared/keyAppearance";
 
 const DEFAULT_RING_COLOR = "#ffffff";
 const DEFAULT_KEY_ACTIVATION_MODE: KeyActivationMode = "any";
@@ -91,7 +92,7 @@ const normalizeLayoutItem = (item: LayoutItemData): LayoutItemData => {
 
   const key = item as KeyboardKeyData;
   return {
-    ...key,
+    ...normalizeKeyboardKeyAppearance(key),
     activationMode: key.activationMode ?? DEFAULT_KEY_ACTIVATION_MODE,
     shadow: key.shadow ?? true
   };

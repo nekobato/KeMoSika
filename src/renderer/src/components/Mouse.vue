@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed } from "vue";
+import { getStoredImageSource } from "@shared/imageAssets";
 import type {
   MouseData,
   MouseState,
@@ -26,10 +27,6 @@ import {
 
 const DEFAULT_RING_COLOR = "#ffffff";
 const POINTER_SIZE = 16;
-
-/** Resolves an image from the media protocol image store. */
-const getStoredImageSource = (imageName: string): string =>
-  `media://images/${imageName}.png`;
 
 const props = defineProps<{
   data: MouseData;
@@ -81,7 +78,7 @@ const ringStyle = computed(() => {
   };
 
   if (images.ring) {
-    style.backgroundImage = `url(media://images/${images.ring}.png)`;
+    style.backgroundImage = `url("${getStoredImageSource(images.ring)}")`;
     style.backgroundRepeat = "no-repeat";
     style.backgroundSize = "contain";
     style.backgroundPosition = "center";
@@ -102,7 +99,7 @@ const pointerStyle = computed<Record<string, string>>(() => {
   if (images.pointer) {
     return {
       ...base,
-      backgroundImage: `url(media://images/${images.pointer}.png)`,
+      backgroundImage: `url("${getStoredImageSource(images.pointer)}")`,
       backgroundRepeat: "no-repeat",
       backgroundSize: "contain",
       backgroundPosition: "center",
@@ -198,7 +195,7 @@ const dropShadowStyle = computed(() =>
       <img
         v-for="layer in mouseLayers.buttonLayers"
         :key="layer.button"
-        :src="`media://images/${layer.imageId}.png`"
+        :src="getStoredImageSource(layer.imageId)"
         class="mouse-overlay"
         alt=""
         aria-hidden="true"

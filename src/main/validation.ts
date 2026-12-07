@@ -12,13 +12,14 @@ import type {
   LayoutItemData
 } from "@shared/types";
 import { mouseButtonNames } from "./mouse-buttons.ts";
+import { imageFileNamePattern } from "../shared/imageAssets.ts";
+import { MAX_NINE_SLICE_INSET, resolveKeyAppearance } from "../shared/keyAppearance.ts";
 
 const maxIdLength = 128;
 const maxTextLength = 10_000;
 const maxImageBufferBytes = 10 * 1024 * 1024;
 const maxImportArchiveBufferBytes = 100 * 1024 * 1024;
 const maxCanvasSize = 4096;
-const imageFileNamePattern = /^[a-zA-Z0-9_-]+\.png$/;
 const defaultBackground: LayoutData["background"] = {
   color: "#252525",
   image: ""
@@ -116,7 +117,7 @@ function assertImageFileName(value: unknown, fieldName: string): void {
   assertString(value, fieldName, maxIdLength);
   assertPayload(
     imageFileNamePattern.test(value),
-    `${fieldName} must be a PNG file name`
+    `${fieldName} must be a PNG or SVG file name`
   );
 }
 
@@ -155,6 +156,24 @@ function assertKeyImages(
   assertString(value.keyDefault, `${fieldName}.keyDefault`, maxIdLength);
   assertString(value.keyActive, `${fieldName}.keyActive`, maxIdLength);
   assertString(value.keyLocked ?? "", `${fieldName}.keyLocked`, maxIdLength);
+}
+
+/** Validate appearance data from IPC and imported archives before rendering. */
+function assertKeyAppearance(value: unknown, fieldName: string): void {
+  if (value === undefined) return;
+  assertPayload(isRecord(value), `${fieldName} must be an object`);
+  assertPayload(value.type === "standard" || value.type === "image", `${fieldName}.type must be standard or image`);
+  if (value.nineSlice === undefined) return;
+  assertPayload(isRecord(value.nineSlice), `${fieldName}.nineSlice must be an object`);
+  for (const [state, insets] of Object.entries(value.nineSlice)) {
+    assertPayload(state === "keyDefault" || state === "keyActive", `${fieldName}.nineSlice has an unsupported image state`);
+    assertPayload(isRecord(insets), `${fieldName}.nineSlice.${state} must be an object`);
+    for (const edge of ["top", "right", "bottom", "left"]) {
+      const field = `${fieldName}.nineSlice.${state}.${edge}`;
+      assertNumber(insets[edge], field, 0, MAX_NINE_SLICE_INSET);
+      assertPayload(Number.isInteger(insets[edge]), `${field} must be an integer`);
+    }
+  }
 }
 
 /**
@@ -279,6 +298,7 @@ function assertLayoutItem(
       `${fieldName}.activationMode`
     );
     assertKeyImages(value.images, `${fieldName}.images`);
+    assertKeyAppearance(value.appearance, `${fieldName}.appearance`);
     assertOptionalText(value.text, `${fieldName}.text`);
     return;
   }
@@ -401,7 +421,7 @@ export function parseConfigData(payload: unknown): ConfigData {
   });
 
   return {
-    layouts: layouts as LayoutData[],
+    layouts: (layouts as LayoutData[]).map(normalizeValidatedKeyAppearances),
     images: payload.images as ConfigData["images"]
   };
 }
@@ -412,8 +432,15 @@ export function parseConfigData(payload: unknown): ConfigData {
 export function parseLayoutData(payload: unknown): LayoutData {
   const layout = normalizeLayoutPayload(payload);
   assertLayoutData(layout, "layout");
-  return layout;
+  return normalizeValidatedKeyAppearances(layout);
 }
+
+const normalizeValidatedKeyAppearances = (layout: LayoutData): LayoutData => ({
+  ...layout,
+  keys: layout.keys.map((item) => item.type === "key"
+    ? { ...item, appearance: resolveKeyAppearance(item) }
+    : item)
+});
 
 /**
  * Parses an IPC payload as a layout export request.

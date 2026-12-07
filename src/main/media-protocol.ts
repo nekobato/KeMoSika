@@ -1,9 +1,8 @@
 import { net, protocol } from "electron";
-import path from "node:path";
 import { pathToFileURL } from "node:url";
-import { imagePath } from "./utils/image";
-
-const imageFileNamePattern = /^[a-zA-Z0-9_-]+\.png$/;
+import { imagePath, resolveImageFilePath } from "./utils/image";
+import { resolveMediaImageFileName } from "./image-files.ts";
+import type { LayoutItemImage } from "@shared/types";
 
 /**
  * Registers media:// as a secure app-local image scheme before app ready.
@@ -22,47 +21,35 @@ export const registerMediaSchemePrivileges = (): void => {
 };
 
 /**
- * Resolves a media://images/<file>.png URL to a file inside the image store.
+ * Resolves image-ID URLs and legacy file URLs inside the image store.
  */
-export const resolveMediaImagePath = (requestUrl: string): string | null => {
-  try {
-    const url = new URL(requestUrl);
-
-    if (url.protocol !== "media:" || url.hostname !== "images") {
-      return null;
-    }
-
-    const fileName = decodeURIComponent(url.pathname).replace(/^\/+/, "");
-
-    if (!imageFileNamePattern.test(fileName)) {
-      return null;
-    }
-
-    const root = path.resolve(imagePath);
-    const target = path.resolve(root, fileName);
-    const relative = path.relative(root, target);
-
-    if (relative.startsWith("..") || path.isAbsolute(relative)) {
-      return null;
-    }
-
-    return target;
-  } catch {
-    return null;
-  }
+export const resolveMediaImagePath = (
+  requestUrl: string,
+  images: readonly LayoutItemImage[] = []
+): string | null => {
+  const fileName = resolveMediaImageFileName(requestUrl, imagePath, images);
+  return fileName ? resolveImageFilePath(fileName) : null;
 };
 
 /**
  * Handles media:// image requests without exposing arbitrary local files.
  */
-export const registerMediaProtocol = (): void => {
-  protocol.handle("media", (request) => {
-    const targetPath = resolveMediaImagePath(request.url);
+export const registerMediaProtocol = (
+  getImages: () => readonly LayoutItemImage[]
+): void => {
+  protocol.handle("media", async (request) => {
+    const targetPath = resolveMediaImagePath(request.url, getImages());
 
     if (!targetPath) {
       return new Response("Not found", { status: 404 });
     }
 
-    return net.fetch(pathToFileURL(targetPath).toString());
+    const response = await net.fetch(pathToFileURL(targetPath).toString());
+    if (!targetPath.endsWith(".svg")) return response;
+
+    const headers = new Headers(response.headers);
+    headers.set("Content-Type", "image/svg+xml");
+    headers.set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:; sandbox");
+    return new Response(response.body, { status: response.status, headers });
   });
 };

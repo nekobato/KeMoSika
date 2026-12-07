@@ -1,7 +1,7 @@
 import type { LayoutData } from "@shared/types";
+import { getStoredImageSource } from "../../../shared/imageAssets.ts";
 
 export const DEFAULT_LAYOUT_BACKGROUND_COLOR = "#252525";
-const imageIdPattern = /^[a-zA-Z0-9_-]+$/;
 
 export type LayoutBackgroundStyle = {
   "--layout-background-color": string;
@@ -17,7 +17,7 @@ export const createLayoutBackgroundStyle = (
   "--layout-background-color":
     background?.color || DEFAULT_LAYOUT_BACKGROUND_COLOR,
   "--layout-background-image":
-    background?.image && imageIdPattern.test(background.image)
-      ? `url("media://images/${background.image}.png")`
+    background?.image && getStoredImageSource(background.image)
+      ? `url("${getStoredImageSource(background.image)}")`
       : "none",
 });
