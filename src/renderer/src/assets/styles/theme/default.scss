@@ -7,3 +7,19 @@
   /* Post Avatar */
   --post-avatar--size: 32px;
 }
+
+html.dark .appearance-config {
+  color-scheme: dark;
+
+  --el-color-primary: var(--kmsk-accent);
+  --el-fill-color-light: #2c3540;
+  --el-fill-color-blank: var(--kmsk-surface-field);
+  --el-text-color-primary: var(--kmsk-text);
+  --el-text-color-regular: var(--kmsk-text);
+  --el-border-color: var(--kmsk-border);
+  --el-border: var(--el-border-width) var(--el-border-style) var(--el-border-color);
+
+  .el-radio-button {
+    --el-radio-button-checked-text-color: #142827;
+  }
+}
