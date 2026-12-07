@@ -219,10 +219,7 @@ const onDrop = (event: DragEvent, itemId: string): void => {
   }
 
   &.is-selected {
-    color: #f5fbfc;
-    background: rgba(103, 199, 217, 0.12);
-    border-color: rgba(103, 199, 217, 0.42);
-    box-shadow: inset 3px 0 #67c7d9;
+    background: var(--kmsk-selection);
   }
 
   &.is-hidden .layer-select {
@@ -293,10 +290,6 @@ const onDrop = (event: DragEvent, itemId: string): void => {
   flex: 0 0 auto;
   color: #bfc7cd;
   font-size: 19px;
-}
-
-.is-selected .item-icon {
-  color: #79d5e5;
 }
 
 .item-copy {
