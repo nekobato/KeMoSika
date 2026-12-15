@@ -1,29 +1,28 @@
 <script setup lang="ts">
-import { nextTick, onMounted, ref, useTemplateRef } from "vue";
-import type { PropType } from "vue";
-import { Icon } from "@iconify/vue";
+import { nextTick, ref, useTemplateRef } from "vue";
 import { keyboardEventToInputCode } from "@/utils/key";
-import type { KeyboardKeyData, KeyActivationMode } from "@shared/types";
-import type { InputImageType } from "@/types/app";
+import type { KeyboardKeyData, KeyboardKeyImageState, KeyboardKeyTextData } from "@shared/types";
 import KeyActivationCondition from "./KeyActivationCondition.vue";
 import KeyboardAppearanceConfig from "./KeyboardAppearanceConfig.vue";
+import ItemGeometry from "./ItemGeometry.vue";
+import InspectorNumber from "./InspectorNumber.vue";
+import InspectorColor from "./InspectorColor.vue";
 
-const props = defineProps({
-  keyData: {
-    type: Object as PropType<KeyboardKeyData>,
-    required: true,
-  },
-});
-
+/** 入力の割り当てと、キーに表示する文字を個別に編集する。 */
+const { keyData, detail } = defineProps<{
+  keyData: KeyboardKeyData;
+  detail?: KeyboardKeyImageState;
+}>();
 const emit = defineEmits<{
   change: [keyData: KeyboardKeyData];
-  openImageDialog: [type: InputImageType];
+  openDetail: [state: KeyboardKeyImageState];
+  openImageDialog: [state: KeyboardKeyImageState];
 }>();
-
+const recording = ref<number>();
+const capture = useTemplateRef<HTMLButtonElement>("capture");
 const systemFonts = ref<string[]>([]);
 const fontLoadError = ref<string | null>(null);
 const isFontLoading = ref(false);
-const configRoot = useTemplateRef<HTMLElement>("config-root");
 
 /**
  * Fetch system font list from the main process and cache it locally.
@@ -45,420 +44,115 @@ const loadSystemFonts = async () => {
     isFontLoading.value = false;
   }
 };
-
-onMounted(() => {
-  void loadSystemFonts();
-});
-
-const updateCodeMap = (codeMap: string[]): void => {
-  emit("change", {
-    ...props.keyData,
-    codeMap,
-  });
-};
-
-const onKeyDownShortcutInput = (e: KeyboardEvent, index: number): void => {
-  e.preventDefault();
-  const targetCodeMap = props.keyData.codeMap[index];
-  const shortcut = keyboardEventToInputCode(e);
-
-  if (
-    shortcut === "" ||
-    (shortcut !== targetCodeMap && props.keyData.codeMap.includes(shortcut))
-  ) {
-    return;
-  }
-
-  updateCodeMap(
-    props.keyData.codeMap.map((code, i) =>
-      i === index ? shortcut : code,
-    ),
-  );
-};
-
-const addCodeMap = async (): Promise<void> => {
-  const newIndex = props.keyData.codeMap.length;
-  updateCodeMap([...props.keyData.codeMap, ""]);
+/** 入力が完了するまで空の割り当ては保存しない。 */
+const startRecording = async (index: number): Promise<void> => {
+  recording.value = index;
   await nextTick();
-  configRoot.value
-    ?.querySelector<HTMLElement>(`[data-keymap-index="${newIndex}"]`)
-    ?.focus();
+  capture.value?.focus();
 };
 
-const removeCodeMap = (index: number): void => {
-  updateCodeMap(props.keyData.codeMap.filter((_, i) => i !== index));
+/** 新規割り当てと、既存コードの置き換えを同じ操作で扱う。 */
+const record = (event: KeyboardEvent): void => {
+  const index = recording.value;
+  if (index === undefined || event.repeat) return;
+  const code = keyboardEventToInputCode(event);
+  if (!code || keyData.codeMap.some((other, i) => i !== index && other === code)) return;
+  const codeMap = [...keyData.codeMap];
+  codeMap[index] = code;
+  recording.value = undefined;
+  emit("change", { ...keyData, codeMap });
 };
 
-const onChangeInput = (key: string, value: any) => {
-  switch (key) {
-    case "x":
-    case "y":
-    case "width":
-    case "height":
-    case "rotation":
-      emit("change", {
-        ...props.keyData,
-        [key]: value,
-      });
-      break;
-    case "text.isVisible":
-    case "text.character":
-    case "text.x":
-    case "text.y":
-    case "text.size":
-    case "text.color":
-    case "text.font": {
-      if (!props.keyData.text) return;
-
-      emit("change", {
-        ...props.keyData,
-        text: {
-          ...props.keyData.text,
-          [key.split(".")[1]]: value,
-        },
-      });
-      break;
-    }
-  }
+/** 指定された入力だけを解除し、反応条件は維持する。 */
+const remove = (index: number): void => {
+  emit("change", { ...keyData, codeMap: keyData.codeMap.filter((_, i) => i !== index) });
 };
 
-const onChangeActivationMode = (activationMode: KeyActivationMode): void => {
-  emit("change", {
-    ...props.keyData,
-    activationMode,
-  });
+/** フォントや修飾キーの既存設定を保持したまま文字を更新する。 */
+const updateText = (patch: Partial<KeyboardKeyTextData>): void => {
+  if (keyData.text) emit("change", { ...keyData, text: { ...keyData.text, ...patch } });
 };
 
-const selectImage = (type: InputImageType) => {
-  emit("openImageDialog", type);
+/** 旧形式と新形式が併存する場合は同じ表示文字を保持する。 */
+const updateCharacter = (character: string): void => {
+  updateText(keyData.text?.normalCharacter === undefined ? { character } : { character, normalCharacter: character });
 };
 </script>
 
 <template>
-  <section ref="config-root" class="keyboard-key-config" v-if="keyData">
-    <div class="form">
-      <div class="grid">
-        <div class="keymap-group grid-span-2">
-          <ElTag
-            v-for="(mapKey, index) in keyData.codeMap"
-            :key="`${mapKey}-${index}`"
-            :data-keymap-index="index"
-            class="keymap"
-            size="small"
-            closable
-            @close="removeCodeMap(index)"
-            @keydown="onKeyDownShortcutInput($event, index)"
-            tabindex="0"
-          >
-            {{ mapKey || "Empty" }}
-          </ElTag>
-          <ElButton
-            class="keymap add-button"
-            size="small"
-            plain
-            @click="addCodeMap"
-          >
-            <Icon class="icon" icon="mingcute:add-line" />Add
-          </ElButton>
+  <template v-if="!detail">
+    <ItemGeometry :item="keyData" @change="emit('change', { ...keyData, ...$event })" />
+    <section class="panel-section">
+      <h3 class="panel-title">
+        入力
+        <button class="panel-action panel-end" type="button" aria-label="入力キーを追加" title="入力キーを追加"
+          @click="startRecording(keyData.codeMap.length)">
+          <img src="@/assets/inspector/plus.svg?url" alt="" />
+        </button>
+      </h3>
+      <div class="panel-stack">
+        <div class="chips">
+          <template v-for="(code, index) in keyData.codeMap" :key="index">
+            <span v-if="recording !== index" class="chip">
+              <button type="button" class="panel-action" :aria-label="code + ' の割り当てを変更'"
+                @click="startRecording(index)">{{ code || "未割り当て" }}</button>
+              <button type="button" class="panel-action" :aria-label="code + ' の割り当てを解除'" @click="remove(index)">
+                <img src="@/assets/inspector/x.svg?url" alt="" />
+              </button>
+            </span>
+          </template>
+          <button v-if="recording !== undefined" ref="capture" type="button" class="panel-action capture"
+            @blur="recording = undefined" @keydown.stop.prevent="record">キーを押す…</button>
+          <span v-else-if="!keyData.codeMap.length" class="panel-note">未割り当て</span>
         </div>
-
-        <KeyActivationCondition
-          class="grid-span-2"
+        <KeyActivationCondition v-if="keyData.codeMap.filter(Boolean).length > 1"
           :model-value="keyData.activationMode ?? 'any'"
-          @update:model-value="onChangeActivationMode"
-        />
-
-        <ElInputNumber
-          id="key-x"
-          class="field-control"
-          size="small"
-          :controls="false"
-          v-model="keyData.x"
-          :min="0"
-          :max="999999"
-          :step="1"
-          @update:modelValue="onChangeInput('x', $event)"
-        >
-          <template #prefix><span>X</span></template>
-        </ElInputNumber>
-
-        <ElInputNumber
-          id="key-y"
-          class="field-control"
-          size="small"
-          :controls="false"
-          v-model="keyData.y"
-          :min="0"
-          :max="999999"
-          :step="1"
-          @update:modelValue="onChangeInput('y', $event)"
-        >
-          <template #prefix><span>Y</span></template>
-        </ElInputNumber>
-
-        <ElInputNumber
-          id="key-w"
-          class="field-control"
-          size="small"
-          :controls="false"
-          v-model="keyData.width"
-          :min="0"
-          :max="999999"
-          :step="1"
-          @update:modelValue="onChangeInput('width', $event)"
-        >
-          <template #prefix><span>W</span></template>
-        </ElInputNumber>
-
-        <ElInputNumber
-          id="key-h"
-          class="field-control"
-          size="small"
-          :controls="false"
-          v-model="keyData.height"
-          :min="0"
-          :max="999999"
-          :step="1"
-          @update:modelValue="onChangeInput('height', $event)"
-        >
-          <template #prefix><span>H</span></template>
-        </ElInputNumber>
-
-        <ElInputNumber
-          id="key-rotation"
-          class="field-control"
-          size="small"
-          :controls="false"
-          v-model="keyData.rotation"
-          :min="-999999"
-          :max="999999"
-          :step="1"
-          @update:modelValue="onChangeInput('rotation', $event)"
-        >
-          <template #prefix>
-            <Icon icon="mingcute:clockwise-line" class="icon" />
-          </template>
-        </ElInputNumber>
-
-        <div />
+          @update:model-value="emit('change', { ...keyData, activationMode: $event })" />
       </div>
-
-      <ElDivider />
-
-      <div class="checkbox-field" v-if="keyData.text">
-        <ElSwitch
-          id="key-text-visible"
-          size="small"
-          v-model="keyData.text.isVisible"
-          @update:modelValue="onChangeInput('text.isVisible', $event)"
-        />
-        <label for="key-text-visible">Text</label>
-      </div>
-
-      <div class="grid" v-if="keyData.text?.isVisible">
-        <ElInput
-          id="key-text"
-          size="small"
-          v-model="keyData.text.character"
-          @update:modelValue="onChangeInput('text.character', $event)"
-        >
-          <template #prefix>
-            <Icon icon="mingcute:text-2-line" />
-          </template>
-        </ElInput>
-
-        <div class="color-picker-field">
-          <ElColorPicker
-            id="key-text-color"
-            class="color-input"
-            v-model="keyData.text.color"
-            @update:modelValue="onChangeInput('text.color', $event)"
-          />
-          <span>Color</span>
-        </div>
-
-        <ElInputNumber
-          id="key-text-x"
-          class="field-control"
-          size="small"
-          :controls="false"
-          v-model="keyData.text.x"
-          :min="-9999"
-          :max="9999"
-          :step="1"
-          @update:modelValue="onChangeInput('text.x', $event)"
-        >
-          <template #prefix><span>X</span></template>
-        </ElInputNumber>
-        <ElInputNumber
-          id="key-text-y"
-          class="field-control"
-          size="small"
-          :controls="false"
-          v-model="keyData.text.y"
-          :min="-9999"
-          :max="9999"
-          :step="1"
-          @update:modelValue="onChangeInput('text.y', $event)"
-        >
-          <template #prefix><span>Y</span></template>
-        </ElInputNumber>
-
-        <ElInputNumber
-          id="key-text-size"
-          class="field-control"
-          size="small"
-          :controls="false"
-          v-model="keyData.text.size"
-          :min="10"
-          :max="99"
-          :step="1"
-          @update:modelValue="onChangeInput('text.size', $event)"
-        >
-          <template #prefix>
-            <Icon icon="mingcute:font-size-line" />
-          </template>
-        </ElInputNumber>
-
-        <div class="field-with-prefix grid-span-2">
-          <span class="field-prefix">F</span>
-          <ElSelect
-            id="key-text-font"
-            class="field-control"
-            size="small"
-            filterable
-            allow-create
-            clearable
-            default-first-option
-            :loading="isFontLoading"
-            v-model="keyData.text.font"
-            @update:modelValue="onChangeInput('text.font', $event)"
-            placeholder="Font family"
-          >
-            <ElOption
-              v-for="font in systemFonts"
-              :key="font"
-              :label="font"
-              :value="font"
-            />
+    </section>
+    <section v-if="keyData.text" class="panel-section">
+      <h3 class="panel-title">
+        <label for="key-text-visible">テキスト</label>
+        <ElSwitch id="key-text-visible" class="panel-end" size="small" :model-value="keyData.text.isVisible"
+          @update:model-value="updateText({ isVisible: Boolean($event) })" />
+      </h3>
+      <div v-if="keyData.text.isVisible" class="panel-stack">
+        <ElInput id="key-text" aria-label="表示文字" placeholder="表示文字"
+          :model-value="keyData.text.character ?? keyData.text.normalCharacter" @update:model-value="updateCharacter" />
+        <div class="panel-pair font-row">
+          <ElSelect id="key-text-font" filterable allow-create clearable default-first-option
+            placeholder="フォント" aria-label="フォント" :loading="isFontLoading"
+            :model-value="keyData.text.font" @visible-change="$event && loadSystemFonts()"
+            @update:model-value="updateText({ font: $event ?? '' })">
+            <ElOption v-for="font in systemFonts" :key="font" :label="font" :value="font" />
           </ElSelect>
+          <InspectorNumber id="key-text-size" label="文字サイズ" suffix="px" :value="keyData.text.size"
+            :min="10" :max="99" @change="updateText({ size: $event })" />
         </div>
-        <div class="grid-span-2 font-hint" v-if="fontLoadError">
-          フォント一覧を取得できませんでした
+        <p v-if="fontLoadError" class="panel-note" role="alert">一覧を取得できません。フォント名を入力してください。</p>
+        <InspectorColor label="文字色" :value="keyData.text.color" @change="updateText({ color: $event })" />
+        <div class="panel-pair">
+          <InspectorNumber id="key-text-x" label="中央から横に移動" prefix="ΔX" :value="keyData.text.x ?? 0"
+            :min="-4096" :max="4096" @change="updateText({ x: $event })" />
+          <InspectorNumber id="key-text-y" label="中央から縦に移動" prefix="ΔY" :value="keyData.text.y ?? 0"
+            :min="-4096" :max="4096" @change="updateText({ y: $event })" />
         </div>
       </div>
-    </div>
-
-    <ElDivider />
-
-    <KeyboardAppearanceConfig
-      :key-data="keyData"
-      @change="emit('change', $event)"
-      @open-image-dialog="selectImage"
-    />
-  </section>
+    </section>
+  </template>
+  <KeyboardAppearanceConfig :key-data="keyData" :detail="detail" @change="emit('change', $event)"
+    @open-detail="emit('openDetail', $event)" @open-image-dialog="emit('openImageDialog', $event)" />
 </template>
 
 <style scoped lang="scss">
-.keyboard-key-config {
-  padding: 16px 20px 20px;
-  color: #eef1f3;
+.chips, .chip { display: flex; align-items: center; }
+.chips { flex-wrap: wrap; gap: 4px; }
+.chip, .capture {
+  height: 26px;
+  padding: 0 4px;
+  background: var(--panel-fill);
+  border-radius: 5px;
 }
-.form {
-  width: 100%;
-}
-.keymap-group {
-  padding: 0 0 10px;
-  display: flex;
-  gap: 8px;
-  flex-wrap: wrap;
-}
-.input-key {
-  width: 64px;
-  ::v-deep(input) {
-    text-align: center;
-  }
-}
-.input-bounds {
-  flex: 0 0 auto;
-  width: 64px;
-}
-.keymap {
-  cursor: pointer;
-
-  &:focus-visible {
-    outline: 2px solid #67c7d9;
-    outline-offset: 2px;
-  }
-}
-.add-button {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-}
-.formitem {
-  &.rotation {
-    .icon {
-      margin: auto;
-      width: 20px;
-      height: 20px;
-    }
-  }
-}
-.section-title {
-  margin-bottom: 8px;
-  color: #dfe5ea;
-  font-size: 12px;
-  font-weight: 700;
-}
-.grid {
-  margin: 0;
-  width: 100%;
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 12px;
-
-  .grid-span-2 {
-    grid-column: 1 / -1;
-  }
-}
-.field-control {
-  width: 100%;
-}
-.field-with-prefix {
-  display: flex;
-  align-items: stretch;
-}
-.field-prefix {
-  display: inline-flex;
-  align-items: center;
-  padding: 0 10px;
-  color: var(--el-text-color-placeholder);
-  background: var(--el-fill-color-light);
-  border: 1px solid var(--el-border-color);
-  border-right: 0;
-  border-radius: var(--el-border-radius-base) 0 0 var(--el-border-radius-base);
-}
-.field-with-prefix :deep(.el-select__wrapper) {
-  border-radius: 0 var(--el-border-radius-base) var(--el-border-radius-base) 0;
-}
-.checkbox-field {
-  padding-bottom: 12px;
-}
-.checkbox-field,
-.color-picker-field {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-
-  label,
-  span {
-    color: #cbd3da;
-    font-size: 12px;
-  }
-}
-.font-hint {
-  font-size: 12px;
-  color: #aeb6bd;
-}
+.capture { color: var(--kmsk-accent); }
+.inspector .font-row { grid-template-columns: minmax(0, 1fr) 92px; }
 </style>

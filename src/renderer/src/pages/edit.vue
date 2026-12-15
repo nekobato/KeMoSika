@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type {
   KeyboardKeyData,
+  KeyboardKeyImageState,
   LayoutData,
   LayoutItemData,
   MouseData,
@@ -27,7 +28,6 @@ import LayoutConfig from "../components/pages/config/LayoutConfig.vue";
 import { useStore } from "../store";
 import Header from "@/components/Header.vue";
 import Mouse from "@/components/Mouse.vue";
-import { Icon } from "@iconify/vue";
 import { useRoute } from "vue-router";
 import type { UploadRequestHandler } from "element-plus";
 import FloatActions from "@/components/FloatActions/FloatActions.vue";
@@ -43,14 +43,18 @@ import { showErrorMessage } from "@/services/message";
 import router from "@/router";
 import { createLayoutBackgroundStyle } from "@/utils/layoutBackground";
 import { replaceKeyImage } from "@shared/keyAppearance";
-import type { LayerSelectionRequest } from "@/utils/layerOrder";
+import { getLayerItemLabel, type LayerSelectionRequest } from "@/utils/layerOrder";
 
 const route = useRoute();
 const store = useStore();
 const { addKey, addMouse } = useEditLayout();
 const { updateItemByKey } = useEditItemByKey();
 const activeKeyIndexes = ref<number[]>([]);
-const asideTab = ref<"layers" | "settings">("layers");
+const asideTab = ref<"layers" | "settings">("settings");
+const imageDetail = ref<KeyboardKeyImageState>();
+const properties = ref<HTMLElement>();
+const backButton = ref<HTMLButtonElement>();
+let appearanceScroll = 0;
 const hiddenItemIds = ref<string[]>([]);
 const imageSelectionTarget = ref<ImageSelectionTarget>();
 const previewRef = ref<HTMLDivElement>();
@@ -91,7 +95,7 @@ const itemIdSelectors = computed(() =>
       (item): item is LayoutItemData =>
         Boolean(item) && !hiddenItemIds.value.includes(item?.id ?? ""),
     )
-    .map((item) => `#${item.id}`),
+    .map((item) => `#layout-area .configurable#${CSS.escape(item.id)}`),
 );
 
 const layoutStyle = computed(() => {
@@ -159,6 +163,7 @@ const centerPreview = () => {
  * Clears the current item selection and refreshes Moveable/Selecto frames.
  */
 const clearSelection = () => {
+  asideTab.value = "settings";
   activeKeyIndexes.value = [];
   updateSelectionFrame();
 };
@@ -284,7 +289,7 @@ const updateSelectionFrame = () => {
         (item): item is LayoutItemData =>
           Boolean(item) && !hiddenItemIds.value.includes(item?.id ?? ""),
       )
-      .map((item) => document.getElementById(item.id))
+      .map((item) => previewRef.value?.querySelector<HTMLElement>(`.configurable#${CSS.escape(item.id)}`))
       .filter((el): el is HTMLElement => Boolean(el));
 
     moveableRef.value?.updateSelectors();
@@ -371,28 +376,40 @@ const selectedMouseHead = computed(() => {
 });
 
 const asidePanelTitle = computed(() => {
-  if (selectedKeyHead.value) return "キー設定";
-  if (selectedMouseHead.value) return "マウス設定";
-  return "レイアウト設定";
+  if (asideTab.value === "layers") return layout.value?.name;
+  if (imageDetail.value) return imageDetail.value === "keyDefault" ? "通常画像" : "押下画像";
+  return selectedItemHead.value ? getLayerItemLabel(selectedItemHead.value) : "レイアウト";
 });
 
-const asidePanelIcon = computed(() => {
-  if (selectedKeyHead.value) return "mingcute:hotkey-line";
-  if (selectedMouseHead.value) return "mingcute:mouse-line";
-  return "mingcute:layout-6-line";
+/** 詳細を開いた位置を覚え、戻る操作で同じ画像行へフォーカスする。 */
+const setImageDetail = async (state?: KeyboardKeyImageState): Promise<void> => {
+  const previous = imageDetail.value;
+  if (state) appearanceScroll = properties.value?.scrollTop ?? 0;
+  imageDetail.value = state;
+  await nextTick();
+  const pane = properties.value;
+  if (!pane) return;
+  pane.scrollTop = state ? 0 : appearanceScroll;
+  if (state) backButton.value?.focus();
+  else pane.querySelector<HTMLButtonElement>(`[data-detail="${previous}"]`)?.focus({ preventScroll: true });
+};
+
+watch([asideTab, () => selectedItemHead.value?.id, selectedItemsCount], () => {
+  imageDetail.value = undefined;
+  if (properties.value) properties.value.scrollTop = 0;
 });
 
-const asidePanelMeta = computed(() =>
-  selectedItemsCount.value > 1
-    ? `${selectedItemsCount.value}個選択中`
-    : (layout.value?.name ?? ""),
-);
-
+const imageLabels: Partial<Record<InputImageType, string>> = {
+  keyDefault: "通常画像", keyActive: "押下画像", mouseDefault: "本体画像",
+  ring: "リング画像", pointer: "ポインター画像",
+  leftActive: "左ボタンの画像", rightActive: "右ボタンの画像", middleActive: "中ボタンの画像",
+  x1Active: "X1の画像", x2Active: "X2の画像",
+};
 const imageDialogTitle = computed(() => {
-  if (imageSelectionTarget.value?.kind === "layout-background") {
-    return "背景画像を選択";
-  }
-  return imageSelectionTarget.value ? "画像を選択" : "画像ライブラリ";
+  const target = imageSelectionTarget.value;
+  if (!target) return "画像ライブラリ";
+  if (target.kind === "layout-background") return "背景画像を選択";
+  return `${imageLabels[target.type] ?? "画像"}を選択`;
 });
 
 const onClickGroup = (e: OnClickGroup) => {
@@ -509,6 +526,7 @@ const onSelectEnd = (e: any) => {
   );
 
   if (selectedItems?.length) {
+    asideTab.value = "settings";
     activeKeyIndexes.value = selectedItems
       .map((item) => items.value?.indexOf(item))
       .filter((item) => item !== undefined);
@@ -544,7 +562,7 @@ const onDeleteLayout = async () => {
 };
 
 const onKeyDown = (e: KeyboardEvent) => {
-  if (isShortcutControlTarget(e.target)) return;
+  if (showImageDialog.value || isShortcutControlTarget(e.target)) return;
 
   e.preventDefault();
   const { shouldUpdateRect } = updateItemByKey(
@@ -565,6 +583,9 @@ const onKeyDown = (e: KeyboardEvent) => {
 const openImageDialog = (type: InputImageType) => {
   if (!selectedItemHead.value) return;
 
+  if ((type === "keyDefault" || type === "keyActive") &&
+      selectedKeyHead.value?.appearance?.nineSlice?.[type] &&
+      !window.confirm("画像を変更すると、この画像の9-slice設定がリセットされます。変更しますか？")) return;
   imageSelectionTarget.value = {
     kind: "item",
     itemId: selectedItemHead.value.id,
@@ -818,7 +839,7 @@ onUnmounted(() => {
           </div>
         </div>
       </main>
-      <FloatActions>
+      <FloatActions class="editor-tools">
         <ElButtonGroup class="edit-action-bar" aria-label="Editor Actions">
           <ElButton
             class="float-action-button"
@@ -826,7 +847,7 @@ onUnmounted(() => {
             @click="addKey"
             aria-label="Add Key"
           >
-            <Icon icon="mingcute:hotkey-line" class="action-icon" />
+            <img src="@/assets/inspector/keyMuted.svg?url" alt="" />
             <span class="action-label">キー追加</span>
           </ElButton>
           <ElButton
@@ -835,101 +856,67 @@ onUnmounted(() => {
             @click="addMouse"
             aria-label="Add Mouse"
           >
-            <Icon icon="mingcute:mouse-line" class="action-icon" />
+            <img src="@/assets/inspector/mouseMuted.svg?url" alt="" />
             <span class="action-label">マウス追加</span>
           </ElButton>
           <ElButton
             class="float-action-button"
             data-testid="edit-add-picture-button"
             @click="addPicture"
-            aria-label="Add Image"
+            aria-label="画像ライブラリ"
           >
-            <Icon icon="mingcute:pic-line" class="action-icon" />
-            <span class="action-label">画像追加</span>
+            <img src="@/assets/inspector/img.svg?url" alt="" />
+            <span class="action-label">画像ライブラリ</span>
           </ElButton>
         </ElButtonGroup>
       </FloatActions>
     </template>
     <template #aside>
-      <aside class="edit-aside">
+      <aside class="inspector edit-aside" @keydown.stop>
         <div class="aside-tabs" role="group" aria-label="編集パネル">
-          <button
-            class="aside-tab"
-            :class="{ 'is-active': asideTab === 'layers' }"
-            type="button"
-            :aria-pressed="asideTab === 'layers'"
-            @click="asideTab = 'layers'"
-          >
-            <Icon icon="mingcute:layers-3-line" aria-hidden="true" />
-            <span>レイヤー</span>
-          </button>
-          <button
-            class="aside-tab"
-            :class="{ 'is-active': asideTab === 'settings' }"
-            type="button"
-            :aria-pressed="asideTab === 'settings'"
-            @click="asideTab = 'settings'"
-          >
-            <Icon icon="mingcute:settings-3-line" aria-hidden="true" />
-            <span>設定</span>
-          </button>
+          <button type="button" :aria-pressed="asideTab === 'layers'" @click="asideTab = 'layers'">レイヤー</button>
+          <button type="button" :aria-pressed="asideTab === 'settings'" @click="asideTab = 'settings'">プロパティ</button>
         </div>
-        <LayerPanel
-          v-if="asideTab === 'layers'"
-          :items="items"
-          :selected-item-ids="selectedItemIds"
-          :hidden-item-ids="hiddenItemIds"
-          @select="onSelectLayerItem"
-          @toggle-visibility="onToggleLayerVisibility"
-          @reorder="onReorderLayers"
-        />
-        <template v-else>
-          <div class="aside-header" v-if="layout">
-            <div class="aside-title">
-              <Icon :icon="asidePanelIcon" class="aside-title-icon" />
-              <span>{{ asidePanelTitle }}</span>
-            </div>
-            <span class="aside-meta">{{ asidePanelMeta }}</span>
-          </div>
-          <div class="aside-content">
-            <KeyboardKeyConfig
-              v-if="selectedKeyHead"
-              :keyData="selectedKeyHead"
-              @change="onChangeInput"
-              @keydown.stop
-              @open-image-dialog="openImageDialog"
-            />
-            <MouseConfig
-              v-if="selectedMouseHead"
-              :mouseData="selectedMouseHead"
-              @change="onChangeInput"
-              @keydown.stop
-              @open-image-dialog="openImageDialog"
-            />
-            <LayoutConfig
-              v-if="activeKeyIndexes.length === 0"
-              :layout="layout"
-              @change="onChangeLayout"
-              @open-image-dialog="openLayoutBackgroundImageDialog"
-              @keydown.stop
-            />
-          </div>
-          <div
-            class="aside-footer"
-            v-if="layout && activeKeyIndexes.length === 0"
-          >
-            <ElButton
-              class="layout-delete-button"
-              type="danger"
-              size="small"
-              @click="onDeleteLayout"
-              aria-label="Delete Layout"
-            >
-              <Icon icon="mingcute:delete-2-line" class="layout-delete-icon" />
-              <span>レイアウト削除</span>
-            </ElButton>
-          </div>
-        </template>
+        <div v-if="layout" class="aside-header">
+          <template v-if="asideTab === 'settings'">
+            <button v-if="imageDetail" ref="backButton" class="panel-action" type="button"
+              aria-label="外観に戻る" @click="setImageDetail()">
+              <img src="@/assets/inspector/back.svg?url" alt="" />
+            </button>
+            <img v-else-if="selectedKeyHead" src="@/assets/inspector/key.svg?url" alt="" />
+            <img v-else-if="selectedMouseHead" src="@/assets/inspector/mouse.svg?url" alt="" />
+            <img v-else src="@/assets/inspector/frame.svg?url" alt="" />
+          </template>
+          <span class="aside-title" :title="asidePanelTitle">{{ asidePanelTitle }}</span>
+          <span v-if="asideTab === 'layers'" class="panel-note panel-end">{{ itemsCount }} 要素</span>
+          <button v-else-if="imageDetail" type="button" class="panel-action panel-end panel-note"
+            @click="openImageDialog(imageDetail)">変更</button>
+          <span v-else-if="selectedItemsCount > 1" class="panel-note panel-end">
+            {{ selectedItemsCount }}個選択中・この1件を編集
+          </span>
+          <ElDropdown v-else-if="!selectedItemHead" trigger="click" placement="bottom-end"
+            class="panel-end" popper-class="inspector-layout-menu" @command="onDeleteLayout">
+            <button type="button" aria-label="レイアウトの操作" class="panel-action">
+              <img src="@/assets/inspector/dots.svg?url" alt="" />
+            </button>
+            <template #dropdown>
+              <ElDropdownMenu>
+                <ElDropdownItem command="delete">レイアウトを削除…</ElDropdownItem>
+              </ElDropdownMenu>
+            </template>
+          </ElDropdown>
+        </div>
+        <LayerPanel v-if="asideTab === 'layers'" :items="items" :selected-item-ids="selectedItemIds"
+          :hidden-item-ids="hiddenItemIds" @select="onSelectLayerItem"
+          @toggle-visibility="onToggleLayerVisibility" @reorder="onReorderLayers" />
+        <div v-else ref="properties" class="aside-content">
+          <KeyboardKeyConfig v-if="selectedKeyHead" :key="selectedKeyHead.id" :key-data="selectedKeyHead"
+            :detail="imageDetail" @open-detail="setImageDetail" @change="onChangeInput" @open-image-dialog="openImageDialog" />
+          <MouseConfig v-else-if="selectedMouseHead" :key="selectedMouseHead.id" :mouse-data="selectedMouseHead"
+            @change="onChangeInput" @open-image-dialog="openImageDialog" />
+          <LayoutConfig v-else-if="layout" :layout="layout" @change="onChangeLayout"
+            @open-image-dialog="openLayoutBackgroundImageDialog" />
+        </div>
       </aside>
     </template>
     <template #dialog>
@@ -938,7 +925,8 @@ onUnmounted(() => {
         :close-on-click-modal="false"
         :z-index="5000"
         append-to-body
-        width="min(960px, calc(100vw - 48px))"
+        class="inspector-library"
+        width="min(736px, calc(100vw - 48px))"
         @closed="onImageDialogClosed"
       >
         <template #header>
@@ -951,10 +939,7 @@ onUnmounted(() => {
               :show-file-list="false"
               :http-request="uploadImage"
             >
-              <ElButton size="small">
-                <Icon icon="mingcute:upload-line" class="upload-icon" />
-                <span>Upload</span>
-              </ElButton>
+              <ElButton size="small">アップロード</ElButton>
             </ElUpload>
           </div>
         </template>
@@ -1034,121 +1019,57 @@ onUnmounted(() => {
   min-height: 100%;
   background-color: #d0d3d8;
 }
+.editor-tools {
+  left: calc((100% - 336px) / 2);
+  width: 400px;
+  justify-content: center;
+  background: #202225;
+  border: 0;
+  :deep(.edit-action-bar .float-action-button) {
+    border: 0;
+    background: transparent;
+    &:hover { background: #ffffff0f; }
+    span { display: inline-flex; align-items: center; gap: 8px; }
+  }
+}
 .edit-aside {
   display: flex;
   flex-direction: column;
-  min-height: 100%;
   width: 100%;
-  color: #eef1f3;
-  background: #242629;
+  height: 100%;
+  min-height: 0;
 }
-.aside-tabs {
-  flex: 0 0 auto;
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  min-height: 48px;
-  padding: 4px;
-  background: #202225;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
-}
-.aside-tab {
-  position: relative;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 7px;
-  min-width: 0;
-  color: #9fa8af;
-  font: inherit;
-  font-size: 12px;
-  font-weight: 700;
-  background: transparent;
-  border: 0;
-  border-radius: 5px;
-
-  &:hover {
-    color: #e7ecef;
-    background: rgba(255, 255, 255, 0.05);
-  }
-
-  &:focus-visible {
-    outline: 2px solid #67c7d9;
-    outline-offset: -2px;
-  }
-
-  &.is-active {
-    color: #f5fbfc;
-    background: rgba(103, 199, 217, 0.12);
-
-    &::after {
-      position: absolute;
-      right: 10px;
-      bottom: 0;
-      left: 10px;
-      height: 2px;
-      content: "";
-      background: #67c7d9;
-      border-radius: 999px;
-    }
-  }
-}
-.aside-header {
-  flex: 0 0 auto;
+.aside-tabs, .aside-header {
   display: flex;
   align-items: center;
-  gap: 12px;
-  min-height: 52px;
-  padding: 0 20px;
-  background: #202225;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
-}
-.aside-title {
-  display: inline-flex;
-  align-items: center;
   gap: 8px;
-  min-width: 0;
+  padding: 0 16px;
+  height: 40px;
+  flex: none;
+  border-bottom: 1px solid var(--panel-line);
   font-size: 13px;
   font-weight: 700;
 }
-.aside-title-icon {
-  flex: 0 0 auto;
-  font-size: 16px;
-  color: #67c7d9;
+.aside-tabs {
+  gap: 20px;
+  button {
+    background: transparent;
+    padding: 0;
+    height: 100%;
+    border: 0;
+    color: var(--panel-muted);
+    font-size: 12px;
+    &:hover, &[aria-pressed="true"] { color: var(--panel-text); }
+    &[aria-pressed="true"] { box-shadow: inset 0 -2px var(--kmsk-accent); }
+  }
 }
-.aside-meta {
+.aside-title {
   min-width: 0;
-  margin-left: auto;
-  overflow: hidden;
-  color: #aeb6bd;
-  font-size: 11px;
-  line-height: 1.2;
-  text-align: right;
-  text-overflow: ellipsis;
   white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
 }
-.aside-content {
-  flex: 1 1 auto;
-  width: 100%;
-  overflow-y: auto;
-}
-.aside-footer {
-  margin-top: auto;
-  padding: 12px 16px;
-  display: flex;
-  justify-content: flex-end;
-  background: #202225;
-  border-top: 1px solid rgba(255, 255, 255, 0.08);
-}
-.layout-delete-button {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  width: 100%;
-}
-.layout-delete-icon {
-  font-size: 1rem;
-}
+.aside-content { flex: 1; min-height: 0; overflow-y: auto; scrollbar-width: thin; }
 .container {
   position: absolute;
   background-color: var(--layout-background-color, #252525);
@@ -1171,12 +1092,9 @@ onUnmounted(() => {
 }
 
 .image-dialog-title {
+  color: #f3f4f5;
   font-size: 1rem;
   font-weight: 600;
 }
 
-.image-dialog-upload :deep(.el-button) {
-  display: inline-flex;
-  gap: 6px;
-}
 </style>

@@ -89,12 +89,12 @@ const selectImage = (imageId: string) => {
 <style lang="scss" scoped>
 .image-list {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(132px, 1fr));
-  gap: 12px;
+  grid-template-columns: repeat(auto-fill, minmax(112px, 1fr));
+  gap: 16px;
   width: 100%;
-  min-height: 240px;
-  padding: 12px;
-  background: #202225;
+  min-height: 128px;
+  padding: 0;
+  background: transparent;
   border-radius: 8px;
 
   &.is-dragover {
@@ -103,10 +103,10 @@ const selectImage = (imageId: string) => {
 
   .image-list-item {
     aspect-ratio: 1;
-    padding: 8px;
+    padding: 14px;
     color: inherit;
-    background: rgba(255, 255, 255, 0.04);
-    border: 1px solid rgba(255, 255, 255, 0.14);
+    background: #34373b;
+    border: 1px solid transparent;
     border-radius: 6px;
 
     &:disabled {
@@ -118,16 +118,17 @@ const selectImage = (imageId: string) => {
 
       &:hover,
       &:focus-visible {
-        border-color: #67c7d9;
+        border-color: var(--kmsk-accent);
       }
 
       &:focus-visible {
-        outline: 2px solid #67c7d9;
+        outline: 2px solid var(--kmsk-accent);
         outline-offset: 2px;
       }
     }
 
     .image {
+      display: block;
       width: 100%;
       height: 100%;
       object-fit: contain;

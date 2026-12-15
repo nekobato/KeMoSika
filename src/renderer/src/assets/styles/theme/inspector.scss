@@ -1,0 +1,187 @@
+/* KeMoSika / 編集パネル。共通の寸法と Element Plus の調整は編集画面に限定する。 */
+.inspector {
+  --panel-bg: #242629;
+  --panel-fill: #34373b;
+  --panel-inset: #1d1f21;
+  --panel-line: #3a3c3f;
+  --panel-text: #f3f4f5;
+  --panel-muted: #b2b9c0;
+  --panel-gap: 8px;
+  --panel-heading: 24px;
+  --el-color-primary: var(--kmsk-accent);
+  --el-text-color-regular: var(--panel-text);
+  --el-text-color-placeholder: var(--panel-muted);
+  --el-fill-color-blank: var(--panel-fill);
+  --el-border-radius-base: 5px;
+  color: var(--panel-text);
+  background: var(--panel-bg);
+  font-size: 12px;
+  line-height: 1.5;
+  font-variant-numeric: tabular-nums;
+  color-scheme: dark;
+
+  button, summary { cursor: pointer; }
+  button:focus-visible, summary:focus-visible {
+    outline: 2px solid var(--kmsk-accent);
+    outline-offset: -2px;
+  }
+  .panel-section {
+    padding: 10px 16px 12px;
+    border-bottom: 1px solid var(--panel-line);
+  }
+  .panel-title, .panel-row, summary {
+    display: flex;
+    min-height: var(--panel-heading);
+    align-items: center;
+    gap: 8px;
+    margin: 0;
+    font-size: 12px;
+  }
+  .panel-title, summary { font-weight: 700; }
+  summary {
+    position: relative;
+    list-style: none;
+    &::-webkit-details-marker { display: none; }
+    &::before {
+      content: "";
+      width: 16px;
+      height: 16px;
+      background: url("../../inspector/next.svg") center no-repeat;
+    }
+  }
+  details[open] > summary::before {
+    position: absolute;
+    left: -16px;
+    transform: rotate(90deg);
+    opacity: 0;
+  }
+  details[open] > summary:is(:hover,:focus-visible)::before { opacity: 1; }
+  details:not([open]) { padding-block: 8px; }
+  .panel-stack, .panel-pair {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--panel-gap);
+    align-items: center;
+  }
+  .panel-stack { margin-top: var(--panel-gap); }
+  .panel-pair { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .panel-end { margin-left: auto; flex: none; }
+  .panel-note { font-size: 11px; font-weight: 400; color: var(--panel-muted); margin-block: 0; }
+  .panel-action, .image-slot {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    padding: 0;
+    min-width: 24px;
+    height: 24px;
+    border: 0;
+    background: transparent;
+    border-radius: 5px;
+    color: inherit;
+    &:hover { background: #ffffff12; }
+  }
+  .image-slot {
+    justify-content: flex-start;
+    width: 100%;
+    height: 34px;
+    padding-inline: 9px;
+    background: var(--panel-fill);
+    &:hover { background: #404348; }
+  }
+  .slot-preview {
+    width: 22px;
+    height: 24px;
+    display: grid;
+    img { grid-area: 1/1; width: 22px; height: 24px; object-fit: contain; }
+  }
+  .el-input-number, .el-input, .el-select {
+    width: 100%;
+    min-width: 0;
+    height: 28px;
+    font-size: 12px;
+  }
+  .el-input-number.is-without-controls .el-input__wrapper { padding-inline: 9px; }
+  .el-input-number .el-input__inner { text-align: left; }
+  .el-input__wrapper, .el-select__wrapper {
+    min-height: 28px;
+    height: 28px;
+    padding: 0 9px;
+    border-radius: 5px;
+    font-size: 12px;
+    color: var(--panel-text);
+    background: var(--panel-fill);
+    box-shadow: none;
+    &:hover { box-shadow: inset 0 0 0 1px #ffffff29; }
+    &:focus-within, &.is-focus, &.is-focused {
+      box-shadow: 0 0 0 1.5px var(--kmsk-accent);
+    }
+  }
+  .el-input__inner, .el-select__selected-item { color: var(--panel-text); height: auto; }
+  .el-input__prefix, .el-input__suffix, .el-select__suffix { color: var(--panel-muted); }
+  .el-input__suffix { font-size: 11px; }
+  .el-switch {
+    --el-switch-on-color: var(--kmsk-accent);
+    --el-switch-off-color: #5c6168;
+    height: 16px;
+    .el-switch__core { min-width: 28px; }
+  }
+  .el-radio-group {
+    display: flex;
+    flex-wrap: nowrap;
+    padding: 2px;
+    gap: 2px;
+    border-radius: 5px;
+    background: var(--panel-inset);
+    .el-radio-button { flex: 1; min-width: 0; }
+    .el-radio-button .el-radio-button__inner {
+      width: 100%;
+      height: 24px;
+      padding: 0;
+      font-size: 12px;
+      line-height: 24px;
+      border: 0;
+      outline: none;
+      border-radius: 4px;
+      box-shadow: none;
+      color: var(--panel-muted);
+      background: transparent;
+    }
+    .el-radio-button.is-active .el-radio-button__inner {
+      background: #45484d;
+      color: var(--panel-text);
+      box-shadow: none;
+    }
+    .el-radio-button__original-radio:focus-visible + .el-radio-button__inner {
+      outline: 2px solid var(--kmsk-accent);
+      outline-offset: -2px;
+    }
+    .el-radio-button:hover .el-radio-button__inner { color: white; }
+  }
+  @media (max-height: 710px) {
+    --panel-gap: 6px;
+    --panel-heading: 20px;
+    .panel-section, details:not([open]) { padding-block: 6px; }
+    .panel-action { height: 20px; }
+  }
+}
+
+.inspector-library.el-dialog, .inspector-layout-menu.el-popper {
+  --el-bg-color: #242629;
+  --el-bg-color-overlay: #242629;
+  --el-fill-color-light: #34373b;
+  --el-text-color-primary: #f3f4f5;
+  --el-text-color-regular: #f3f4f5;
+  --el-border-color-light: #3a3c3f;
+  --el-color-primary: var(--kmsk-accent);
+  --el-dialog-border-radius: 12px;
+  .el-dropdown-menu__item { color: #ed9da7; font-size: 12px; }
+  .el-dialog__header { min-height: 48px; }
+  .el-dialog__body { max-height: 62vh; overflow: auto; }
+  .el-button {
+    color: #f3f4f5;
+    background: transparent;
+    border: 0;
+    &:hover { background: #34373b; }
+  }
+}
