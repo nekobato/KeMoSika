@@ -15,7 +15,11 @@ import InspectorNumber from "./InspectorNumber.vue";
 
 /** 本体、ポインター、押下画像を独立して編集する。 */
 const { mouseData } = defineProps<{ mouseData: MouseData }>();
-const emit = defineEmits<{ change: [mouse: MouseData]; openImageDialog: [type: MouseImageType] }>();
+const emit = defineEmits<{
+  preview: [item: MouseData];
+  change: [mouse: MouseData];
+  openImageDialog: [type: MouseImageType];
+}>();
 const buttons = [
   ["left", "左ボタン"], ["right", "右ボタン"], ["middle", "中ボタン"],
   ["x1", "X1"], ["x2", "X2"],
@@ -41,7 +45,7 @@ const updateRing = (patch: Partial<MouseData["ring"]>): void => {
 </script>
 
 <template>
-  <ItemGeometry :item="mouseData" @change="emit('change', { ...mouseData, ...$event })" />
+  <ItemGeometry :item="mouseData" @preview="emit('preview', { ...mouseData, ...$event })" @change="emit('change', { ...mouseData, ...$event })" />
   <details open class="panel-section">
     <summary>本体</summary>
     <div class="panel-stack">

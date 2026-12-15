@@ -5,6 +5,7 @@ import InspectorNumber from "./InspectorNumber.vue";
 /** キーとマウスで位置・サイズ・回転を共通化する。 */
 defineProps<{ item: LayoutItemData }>();
 const emit = defineEmits<{
+  preview: [patch: Partial<Pick<LayoutItemData, "x" | "y" | "width" | "height" | "rotation">>];
   change: [patch: Partial<Pick<LayoutItemData, "x" | "y" | "width" | "height" | "rotation">>];
 }>();
 const fields = [
@@ -22,11 +23,12 @@ const fields = [
         :id="`inspector-${item.type}-${prefix.toLowerCase()}`"
         :label="label" :prefix="prefix" :value="item[key]"
         :min="key === 'width' || key === 'height' ? 1 : -4096" :max="4096"
+        @preview="emit('preview', { [key]: $event })"
         @change="emit('change', { [key]: $event })"
       />
       <InspectorNumber
         :id="`inspector-${item.type}-rotation`" label="回転" suffix="°"
-        :value="item.rotation" :min="-360" :max="360"
+        angle :value="item.rotation" @preview="emit('preview', { rotation: $event })" :min="-360" :max="360"
         @change="emit('change', { rotation: $event })"
       >
         <img src="@/assets/inspector/rotate.svg?url" alt="" />
