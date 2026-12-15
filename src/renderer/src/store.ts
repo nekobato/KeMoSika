@@ -169,6 +169,12 @@ export const useStore = defineStore("store", () => {
     await window.kemosikaApi.saveLayout(toRawDeep(targetLayout));
   };
 
+  /** 操作途中の変更を1回の履歴と保存にまとめる。 */
+  const commitEdits = async (layoutId: string): Promise<void> => {
+    commit();
+    await saveLayout(layoutId);
+  };
+
   const addItem = async (layoutId: string, key: LayoutItemData) => {
     const targetLayout = layouts.value.find((layout) => layout.id === layoutId);
     if (!targetLayout) return;
@@ -239,7 +245,7 @@ export const useStore = defineStore("store", () => {
     await saveLayout(targetLayout.id);
   };
 
-  const { history, undo, redo, commit } = useManualRefHistory(layouts, {
+  const { history, undo, redo, commit, canRedo } = useManualRefHistory(layouts, {
     clone: true,
     capacity: 50
   });
@@ -259,6 +265,8 @@ export const useStore = defineStore("store", () => {
     undo,
     redo,
     commitHistory: commit,
+    commitEdits,
+    canRedo,
     history,
     activeLayout,
     init,

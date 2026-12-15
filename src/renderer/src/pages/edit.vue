@@ -10,15 +10,15 @@ import { computed, nextTick, onMounted, onUnmounted, ref, watch } from "vue";
 import Moveable, {
   OnClickGroup,
   OnDrag,
-  OnDragEnd,
   OnDragGroup,
-  OnDragStart,
+  OnResize,
+  OnResizeStart,
+  OnResizeGroupStart,
+  OnResizeGroup,
   OnRotate,
-  OnRotateEnd,
   OnRotateGroup,
-  OnRotateGroupEnd,
 } from "vue3-moveable";
-import Selecto from "vue3-selecto";
+import { coordinateLimit, position, wrapRotation } from "@/composables/edit/geometry";
 import KeyboardButton from "../components/KeyboardButton.vue";
 import ConfigLayout from "../components/layouts/ConfigLayout.vue";
 import LayerPanel from "../components/pages/edit/LayerPanel.vue";
@@ -59,7 +59,6 @@ const hiddenItemIds = ref<string[]>([]);
 const imageSelectionTarget = ref<ImageSelectionTarget>();
 const previewRef = ref<HTMLDivElement>();
 const moveableRef = ref<Moveable>();
-const selectoRef = ref<Selecto>();
 const showImageDialog = ref(false);
 const canvasPadding = 2400;
 const panThreshold = 4;
@@ -74,7 +73,7 @@ type CanvasPanState = {
 };
 
 const canvasPanState = ref<CanvasPanState | null>(null);
-const shouldSuppressGroundClick = ref(false);
+
 const isCanvasPanning = computed(() => Boolean(canvasPanState.value));
 
 const layout = computed<LayoutData | undefined>(() =>
@@ -160,7 +159,7 @@ const centerPreview = () => {
 };
 
 /**
- * Clears the current item selection and refreshes Moveable/Selecto frames.
+ * Clears the current item selection and refreshes Moveable frames.
  */
 const clearSelection = () => {
   asideTab.value = "settings";
@@ -172,11 +171,11 @@ const clearSelection = () => {
  * Returns whether a pointer target belongs to item editing controls.
  */
 const isEditorControlTarget = (target: EventTarget | null): boolean => {
-  if (!(target instanceof HTMLElement)) return false;
+  if (!(target instanceof Element)) return false;
 
   return Boolean(
     target.closest(
-      ".configurable, [class*='moveable'], [class*='selecto'], button, input, textarea, select, a, [contenteditable='true']",
+      ".configurable, [class*='moveable'], button, input, textarea, select, a, [contenteditable='true']",
     ),
   );
 };
@@ -216,10 +215,6 @@ const stopCanvasPan = (event?: PointerEvent) => {
     clearSelection();
   }
 
-  if (state?.hasMoved) {
-    shouldSuppressGroundClick.value = true;
-  }
-
   canvasPanState.value = null;
 };
 
@@ -229,6 +224,12 @@ const stopCanvasPan = (event?: PointerEvent) => {
 const onCanvasPointerDown = (event: PointerEvent) => {
   const preview = previewRef.value;
   if (!preview || event.button !== 0 || !event.isPrimary) return;
+  const target = event.target instanceof Element ? event.target.closest<HTMLElement>(".configurable") : null;
+  if (document.activeElement instanceof HTMLInputElement) document.activeElement.blur();
+  if (target) {
+    onItemPress(event, target);
+    return;
+  }
   if (isEditorControlTarget(event.target)) return;
 
   event.preventDefault();
@@ -283,18 +284,8 @@ const onCanvasPointerCancel = () => {
 
 const updateSelectionFrame = () => {
   nextTick(() => {
-    const targets = activeKeyIndexes.value
-      .map((index) => items.value?.[index])
-      .filter(
-        (item): item is LayoutItemData =>
-          Boolean(item) && !hiddenItemIds.value.includes(item?.id ?? ""),
-      )
-      .map((item) => previewRef.value?.querySelector<HTMLElement>(`.configurable#${CSS.escape(item.id)}`))
-      .filter((el): el is HTMLElement => Boolean(el));
-
     moveableRef.value?.updateSelectors();
     moveableRef.value?.updateRect();
-    selectoRef.value?.setSelectedTargets(targets);
   });
 };
 
@@ -412,126 +403,130 @@ const imageDialogTitle = computed(() => {
   return `${imageLabels[target.type] ?? "画像"}を選択`;
 });
 
-const onClickGroup = (e: OnClickGroup) => {
-  selectoRef.value?.clickTarget(e.inputEvent, e.inputTarget);
-};
+/** 選択枠が未生成のときも最初の押下から移動量を追跡する。 */
+const onItemPress = (event: PointerEvent, target: HTMLElement): void => {
+  const additive = event.shiftKey || event.metaKey || event.ctrlKey;
+  const selected = selectedItemIds.value.includes(target.id);
+  asideTab.value = "settings";
+  if (selected && !additive) return;
+  event.preventDefault();
+  event.stopPropagation();
+  onSelectLayerItem({ itemId: target.id, additive, range: false });
+  const item = items.value.find((entry) => entry.id === target.id);
+  if (additive || !item) return;
 
-const onClickGround = (e: MouseEvent) => {
-  if (shouldSuppressGroundClick.value) {
-    shouldSuppressGroundClick.value = false;
-    return;
-  }
-
-  if (
-    e.target === previewRef.value ||
-    (e.target instanceof HTMLElement &&
-      (e.target.classList.contains("editor-canvas") ||
-        e.target.id === "layout-area"))
-  ) {
-    clearSelection();
-  }
-};
-
-const onDrag = (e: OnDrag) => {
-  if (!isConnectedTarget(e.target)) return;
-  const item = items.value?.find((item) => item.id === e.target.id);
-  if (item) {
-    item.x = e.left;
-    item.y = e.top;
-  }
-};
-
-const onDragStart = (e: OnDragStart) => {
-  if (!isConnectedTarget(e.target)) return;
-  const item = items.value?.find((item) => item.id === e.target.id);
-  if (item) {
-    // item.isModifying = true;
-  }
-};
-
-const onDragEnd = (e: OnDragEnd) => {
-  if (!isConnectedTarget(e.target)) return;
-  const item = items.value?.find((item) => item.id === e.target.id);
-
-  if (item && layout.value) {
-    store.updateItem(layout.value.id, item);
-  }
-};
-
-const onDragGroup = (e: OnDragGroup) => {
-  e.events.forEach((ev: any) => {
-    if (!isConnectedTarget(ev.target)) return;
-    const item = items.value?.find((item) => item.id === ev.target.id);
-    if (item) {
-      item.x = ev.left;
-      item.y = ev.top;
-    }
-  });
-};
-
-const setRotation = (targetId: string, rotation: number) => {
-  const target = items.value?.find((item) => item.id === targetId);
-  if (target) {
-    target.rotation = rotation;
-  }
-};
-
-const persistRotation = async (targetIds: string[]) => {
-  if (!layout.value) return;
-  const layoutId = layout.value.id;
-  const uniqueIds = Array.from(new Set(targetIds));
-  await Promise.all(
-    uniqueIds.map(async (id) => {
-      const target = items.value?.find((item) => item.id === id);
-      if (target) {
-        await store.updateItem(layoutId, { ...target });
-      }
-    }),
-  );
-};
-
-const onRotate = (e: OnRotate) => {
-  if (!isConnectedTarget(e.target)) return;
-  e.inputEvent.preventDefault();
-  setRotation(e.target.id, e.rotation);
-};
-
-const onRotateGroup = (e: OnRotateGroup) => {
-  e.events.forEach((ev) => {
-    setRotation(ev.target.id, ev.rotation);
-  });
-};
-
-const onRotateEnd = async (e: OnRotateEnd) => {
-  if (!isConnectedTarget(e.target)) return;
-  await persistRotation([e.target.id]);
-};
-
-const onRotateGroupEnd = async (e: OnRotateGroupEnd) => {
-  const ids = e.events.map((ev) => ev.target.id);
-  await persistRotation(ids);
-};
-
-const onSelectEnd = (e: any) => {
-  if (e.isDragStartEnd) {
-    e.inputEvent.preventDefault();
-    moveableRef.value?.waitToChangeTarget().then(() => {
-      moveableRef.value?.dragStart(e.inputEvent);
-    });
-  }
-
-  const selected: HTMLDivElement[] = e.selected;
-  const selectedItems = items.value?.filter((item) =>
-    selected.some((el) => el.id === item.id),
-  );
-
-  if (selectedItems?.length) {
-    asideTab.value = "settings";
-    activeKeyIndexes.value = selectedItems
-      .map((item) => items.value?.indexOf(item))
-      .filter((item) => item !== undefined);
+  const { x, y } = item;
+  const listeners = new AbortController();
+  const options = { signal: listeners.signal };
+  /** 基準点はドラッグ開始時に固定し、短い操作でも終点を反映する。 */
+  const move = (pointer: PointerEvent): void => {
+    if (pointer.pointerId !== event.pointerId) return;
+    const dx = pointer.clientX - event.clientX;
+    const dy = pointer.clientY - event.clientY;
+    if (!geometryChanged && Math.hypot(dx, dy) < panThreshold) return;
+    previewTransform(target, { x: position(x + dx), y: position(y + dy) });
     updateSelectionFrame();
+  };
+  /** ポインターを放した時点で1回だけ保存する。 */
+  const end = (pointer: PointerEvent): void => {
+    if (pointer.pointerId !== event.pointerId) return;
+    listeners.abort();
+    if (pointer.type === "pointerup") move(pointer);
+    finishTransform();
+  };
+  target.setPointerCapture(event.pointerId);
+  target.addEventListener("pointermove", move, options);
+  target.addEventListener("pointerup", end, options);
+  target.addEventListener("lostpointercapture", end, options);
+};
+
+/** 複数選択枠をクリックした場合だけ、直下の要素に選択を絞る。 */
+const onClickGroup = (event: OnClickGroup): void => {
+  const target = event.inputTarget?.closest(".configurable");
+  if (!target) return;
+  const { shiftKey, metaKey, ctrlKey } = event.inputEvent;
+  onSelectLayerItem({ itemId: target.id, additive: shiftKey || ctrlKey || metaKey, range: false });
+  asideTab.value = "settings";
+};
+
+type Geometry = Pick<LayoutItemData, "x" | "y" | "width" | "height" | "rotation">;
+let geometryChanged = false;
+
+/** 操作中は表示だけを更新する。クリックのみの場合は履歴を作らない。 */
+const previewTransform = (target: Element, patch: Partial<Geometry>): void => {
+  if (!isConnectedTarget(target)) return;
+  const item = items.value.find((entry) => entry.id === target.id);
+  if (!item) return;
+  for (const key of Object.keys(patch) as (keyof Geometry)[]) {
+    const value = patch[key];
+    if (value !== undefined && Number.isFinite(value) && item[key] !== value) {
+      item[key] = value;
+      geometryChanged = true;
+    }
   }
+};
+
+/** 単体でも複数でも操作終了時に1回だけ保存する。 */
+const finishTransform = (): void => {
+  if (!geometryChanged || !layout.value) return;
+  geometryChanged = false;
+  void store.commitEdits(layout.value.id);
+  updateSelectionFrame();
+};
+
+/** 移動と変形に伴う原点移動を同一の座標系で扱う。 */
+const dragPosition = (drag: OnDrag) => ({ x: position(drag.left), y: position(drag.top) });
+
+/** 要素の位置を更新する。 */
+const onDrag = (event: OnDrag): void => previewTransform(event.target, dragPosition(event));
+
+/** 選択中の全要素を移動する。 */
+const onDragGroup = (event: OnDragGroup): void => event.events.forEach(onDrag);
+
+/** 保存可能な寸法内で反対側のハンドルを固定する。 */
+const limitResize = (event: OnResizeStart): void => {
+  event.setMin([1, 1]);
+  event.setMax([coordinateLimit, coordinateLimit]);
+};
+
+/** 子要素ごとにサイズの制限を適用する。 */
+const limitGroupResize = (event: OnResizeGroupStart): void => event.events.forEach(limitResize);
+
+/** 左端・上端・回転後のリサイズに伴う位置補正も反映する。 */
+const onResize = (event: OnResize): void => {
+  previewTransform(event.target, {
+    ...dragPosition(event.drag),
+    width: Math.max(1, position(event.width)),
+    height: Math.max(1, position(event.height)),
+  });
+};
+
+/** 複数要素をそれぞれの比率でリサイズする。 */
+const onResizeGroup = (event: OnResizeGroup): void => event.events.forEach(onResize);
+
+/** 回転の向きを保持しながら角度を正規化する。 */
+const onRotate = (event: OnRotate): void => {
+  previewTransform(event.target, { rotation: wrapRotation(event.rotation) });
+};
+
+/** 各要素を選択枠全体の中心のまわりで回転する。 */
+const onRotateGroup = (event: OnRotateGroup): void => {
+  for (const child of event.events) {
+    previewTransform(child.target, { ...dragPosition(child.drag), rotation: wrapRotation(child.rotation) });
+  }
+};
+
+/** ラベルをドラッグしている間も選択枠を追従させる。 */
+const previewItem = (data: LayoutItemData): void => {
+  const item = items.value.find((entry) => entry.id === data.id);
+  if (!item) return;
+  Object.assign(item, data);
+  updateSelectionFrame();
+};
+
+/** キャンバスの寸法も確定前は保存しない。 */
+const previewLayout = (patch: Partial<Pick<LayoutData, "width" | "height">>): void => {
+  if (layout.value) Object.assign(layout.value, patch);
 };
 
 const onChangeInput = (keyData: LayoutItemData) => {
@@ -765,7 +760,7 @@ onUnmounted(() => {
       <Header />
     </template>
     <template #main>
-      <main class="edit-main" @click="onClickGround">
+      <main class="edit-main">
         <div class="canvas-status" v-if="layout">
           <strong class="canvas-status-name">{{ layout.name }}</strong>
           <span class="canvas-status-meta">{{ layoutSizeLabel }} · {{ selectionStatusLabel }}</span>
@@ -783,7 +778,6 @@ onUnmounted(() => {
               data-testid="layout-edit-area"
               class="container"
               :style="[layoutStyle, layoutPlacementStyle]"
-              @click="onClickGround"
             >
               <template v-for="item in items" :key="item.id">
                 <KeyboardButton
@@ -805,35 +799,31 @@ onUnmounted(() => {
                 ref="moveableRef"
                 :target="itemIdSelectors"
                 :draggable="true"
-                :scalable="false"
+                :resizable="true"
+                :check-resizable-error="false"
+                :throttle-resize="1"
                 :rotatable="true"
                 :roundable="false"
                 :snappable="true"
                 :origin="false"
-                :element-guidelines="itemIdSelectors"
                 :stop-propagation="true"
                 :throttle-rotate="1"
                 :throttle-drag="1"
                 @click-group="onClickGroup"
                 @drag="onDrag"
                 @drag-group="onDragGroup"
-                @drag-start="onDragStart"
-                @drag-end="onDragEnd"
+                @drag-end="finishTransform"
+                @drag-group-end="finishTransform"
+                @resize-start="limitResize"
+                @resize-group-start="limitGroupResize"
+                @resize="onResize"
+                @resize-group="onResizeGroup"
+                @resize-end="finishTransform"
+                @resize-group-end="finishTransform"
                 @rotate="onRotate"
                 @rotate-group="onRotateGroup"
-                @rotate-end="onRotateEnd"
-                @rotate-group-end="onRotateGroupEnd"
-              />
-              <Selecto
-                ref="selectoRef"
-                :container="previewRef"
-                :drag-container="previewRef"
-                :selectable-targets="['#layout-area .configurable']"
-                :selectBy-click="true"
-                :select-from-inside="false"
-                :continue-select="false"
-                :toggle-continue-select="['shift']"
-                @select-end="onSelectEnd"
+                @rotate-end="finishTransform"
+                @rotate-group-end="finishTransform"
               />
             </div>
           </div>
@@ -911,10 +901,10 @@ onUnmounted(() => {
           @toggle-visibility="onToggleLayerVisibility" @reorder="onReorderLayers" />
         <div v-else ref="properties" class="aside-content">
           <KeyboardKeyConfig v-if="selectedKeyHead" :key="selectedKeyHead.id" :key-data="selectedKeyHead"
-            :detail="imageDetail" @open-detail="setImageDetail" @change="onChangeInput" @open-image-dialog="openImageDialog" />
+            :detail="imageDetail" @open-detail="setImageDetail" @preview="previewItem" @change="onChangeInput" @open-image-dialog="openImageDialog" />
           <MouseConfig v-else-if="selectedMouseHead" :key="selectedMouseHead.id" :mouse-data="selectedMouseHead"
-            @change="onChangeInput" @open-image-dialog="openImageDialog" />
-          <LayoutConfig v-else-if="layout" :layout="layout" @change="onChangeLayout"
+            @preview="previewItem" @change="onChangeInput" @open-image-dialog="openImageDialog" />
+          <LayoutConfig v-else-if="layout" :layout="layout" @preview="previewLayout" @change="onChangeLayout"
             @open-image-dialog="openLayoutBackgroundImageDialog" />
         </div>
       </aside>
@@ -1083,6 +1073,24 @@ onUnmounted(() => {
 }
 .configurable {
   cursor: grab;
+  user-select: none;
+  &:active { cursor: grabbing; }
+  :deep(img) { -webkit-user-drag: none; }
+}
+.container :deep(.moveable-control-box) {
+  --moveable-color: var(--kmsk-accent);
+  .moveable-control {
+    background: #f3f4f5;
+    border: 1px solid var(--moveable-color);
+    box-sizing: border-box;
+    &.moveable-direction {
+      width: 8px;
+      height: 8px;
+      margin: -4px;
+      border-radius: 0;
+      &::after { content: ""; position: absolute; inset: -3px; }
+    }
+  }
 }
 .image-dialog-header {
   display: flex;

@@ -1,3 +1,4 @@
+import { position } from "./geometry";
 import { useStore } from "@/store";
 import { nanoid } from "nanoid/non-secure";
 import type { Ref } from "vue";
@@ -68,49 +69,30 @@ export const useEditItemByKey = () => {
       }
     }
 
-    // undo
-    if (key === "z" && (ctrlKey || metaKey) && !shiftKey) {
-      // [0] is empty initial state
-      if (store.history && store.history.length > 2) {
-        activeKeys.value = [];
-        store.undo();
-        shouldUpdateRect = true;
-      }
+    // 初期化前の空の履歴は除外し、復元したレイアウトだけを保存する。
+    if (commandKey === "z" && hasCommandModifier) {
+      const layoutId = store.activeLayout?.id;
+      const available = shiftKey ? store.canRedo : store.history.length > 2;
+      if (!layoutId || !available) return {};
+      activeKeys.value = [];
+      if (shiftKey) store.redo();
+      else store.undo();
+      void store.saveLayout(layoutId);
+      return { shouldUpdateRect: true };
     }
 
-    // redo
-    if (key === "z" && (ctrlKey || metaKey) && shiftKey) {
-      // [0] is empty initial state
-      if (store.history && store.history.length > 2) {
-        activeKeys.value = [];
-        store.redo();
-        shouldUpdateRect = true;
+    // 移動元の座標が異なる場合も、全選択要素を一度だけ記録する。
+    if (["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(key)) {
+      const axis = key === "ArrowUp" || key === "ArrowDown" ? "y" : "x";
+      const move = (key === "ArrowUp" || key === "ArrowLeft" ? -1 : 1) * (shiftKey ? 10 : 1);
+      for (const index of selectedIndexes) {
+        const item = store.activeLayout.keys[index];
+        if (!item) continue;
+        const next = position(item[axis] + move);
+        if (item[axis] !== next) shouldUpdateRect = true;
+        item[axis] = next;
       }
-    }
-
-    // move
-    if (key === "ArrowUp" || key === "ArrowDown") {
-      if (selectedIndexes.length === 0) {
-        return {};
-      }
-      let move = key === "ArrowUp" ? -1 : 1;
-      move *= shiftKey ? 10 : 1;
-      selectedIndexes.forEach((index) => {
-        store.activeLayout.keys[index].y += move;
-      });
-      shouldUpdateRect = true;
-    }
-
-    if (key === "ArrowLeft" || key === "ArrowRight") {
-      if (selectedIndexes.length === 0) {
-        return {};
-      }
-      let move = key === "ArrowLeft" ? -1 : 1;
-      move *= shiftKey ? 10 : 1;
-      selectedIndexes.forEach((index) => {
-        store.activeLayout.keys[index].x += move;
-      });
-      shouldUpdateRect = true;
+      if (shouldUpdateRect) void store.commitEdits(store.activeLayout.id);
     }
 
     return { shouldUpdateRect };

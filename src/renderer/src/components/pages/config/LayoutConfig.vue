@@ -6,7 +6,11 @@ import InspectorColor from "./InspectorColor.vue";
 
 /** 未選択時に表示するキャンバスと背景の設定。 */
 const { layout } = defineProps<{ layout: LayoutData }>();
-const emit = defineEmits<{ change: [layout: LayoutData]; openImageDialog: [] }>();
+const emit = defineEmits<{
+  preview: [patch: Partial<Pick<LayoutData, "width" | "height">>];
+  change: [layout: LayoutData];
+  openImageDialog: [];
+}>();
 
 /** 背景色と画像のうち、操作した項目だけを変更する。 */
 const changeBackground = (patch: Partial<LayoutData["background"]>): void => {
@@ -23,9 +27,9 @@ const changeBackground = (patch: Partial<LayoutData["background"]>): void => {
         <template #prefix><span>名前</span></template>
       </ElInput>
       <div class="panel-pair">
-        <InspectorNumber id="layout-w" label="キャンバスの幅" prefix="W" :value="layout.width"
+        <InspectorNumber id="layout-w" label="キャンバスの幅" prefix="W" :value="layout.width" @preview="emit('preview', { width: $event })"
           :min="40" :max="4096" @change="emit('change', { ...layout, width: $event })" />
-        <InspectorNumber id="layout-h" label="キャンバスの高さ" prefix="H" :value="layout.height"
+        <InspectorNumber id="layout-h" label="キャンバスの高さ" prefix="H" :value="layout.height" @preview="emit('preview', { height: $event })"
           :min="40" :max="4096" @change="emit('change', { ...layout, height: $event })" />
       </div>
     </div>

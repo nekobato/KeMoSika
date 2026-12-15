@@ -1,8 +1,9 @@
 <script setup lang="ts">
-import { computed } from "vue";
+import { computed, ref, watch } from "vue";
 import type { KeyboardKeyData } from "@shared/types";
 import { resolveKeyboardKeyCharacter } from "@/utils/keyText";
 import { resolveKeySurface } from "@shared/keyAppearance";
+import { fitLabel } from "@/composables/edit/geometry";
 import KeyboardKeySurface from "./KeyboardKeySurface.vue";
 
 const props = withDefaults(
@@ -33,6 +34,19 @@ const buttonStyle = computed(() => {
 const normalSurface = computed(() => resolveKeySurface(props.keyData, false));
 const pressedSurface = computed(() => resolveKeySurface(props.keyData, true));
 
+/** 実際のフォントと表示文字で測り、指定サイズは変更しない。 */
+const label = ref<HTMLElement>();
+const naturalSize = ref({ width: 0, height: 0 });
+watch(label, (element, _, onCleanup) => {
+  if (!element) return;
+  const observer = new ResizeObserver(([entry]) => {
+    const { width, height } = entry.contentRect;
+    naturalSize.value = { width, height };
+  });
+  observer.observe(element);
+  onCleanup(() => observer.disconnect());
+});
+
 const textStyle = computed(() => {
   if (!props.keyData.text) {
     return {};
@@ -44,6 +58,7 @@ const textStyle = computed(() => {
   const style: Record<string, string> = {
     left: `${props.keyData.text.x}px`,
     top: `${props.keyData.text.y}px`,
+    transform: `scale(${fitLabel(props.keyData.width, props.keyData.height, naturalSize.value.width, naturalSize.value.height)})`,
     fontSize: `${props.keyData.text.size}px`,
     color: isDefaultPressedText ? "#17252d" : textColor
   };
@@ -84,7 +99,7 @@ const displayCharacter = computed(() => {
       :is-down="true"
     />
     <span
-      class="text"
+      ref="label" class="text"
       v-show="props.keyData.text?.isVisible"
       :style="textStyle"
       >{{ displayCharacter }}</span
@@ -109,7 +124,10 @@ const displayCharacter = computed(() => {
 .text {
   display: inline-flex;
   position: relative;
-  margin: auto;
+  flex: none;
+  white-space: nowrap;
+  line-height: 1.2;
+  pointer-events: none;
   z-index: 1;
 }
 

@@ -14,6 +14,7 @@ const { keyData, detail } = defineProps<{
   detail?: KeyboardKeyImageState;
 }>();
 const emit = defineEmits<{
+  preview: [item: KeyboardKeyData];
   change: [keyData: KeyboardKeyData];
   openDetail: [state: KeyboardKeyImageState];
   openImageDialog: [state: KeyboardKeyImageState];
@@ -81,7 +82,7 @@ const updateCharacter = (character: string): void => {
 
 <template>
   <template v-if="!detail">
-    <ItemGeometry :item="keyData" @change="emit('change', { ...keyData, ...$event })" />
+    <ItemGeometry :item="keyData" @preview="emit('preview', { ...keyData, ...$event })" @change="emit('change', { ...keyData, ...$event })" />
     <section class="panel-section">
       <h3 class="panel-title">
         入力
