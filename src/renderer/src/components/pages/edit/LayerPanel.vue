@@ -31,9 +31,6 @@ const selectedItemIdSet = computed(() => new Set(selectedItemIds));
 const hiddenItemIdSet = computed(() => new Set(hiddenItemIds));
 const draggingItemIdSet = computed(() => new Set(draggingItemIds.value));
 
-const getItemIcon = (item: LayoutItemData): string =>
-  item.type === "mouse" ? "mingcute:mouse-line" : "mingcute:hotkey-line";
-
 const clearDragState = (): void => {
   draggingItemIds.value = [];
   dropTargetId.value = undefined;
@@ -138,18 +135,18 @@ const onDrop = (event: DragEvent, itemId: string): void => {
         @drop="onDrop($event, item.id)"
         @dragend="clearDragState"
       >
-        <span class="drag-handle" aria-hidden="true">
-          <Icon icon="mingcute:dots-line" />
-        </span>
+        <span class="drag-handle" aria-hidden="true">⠿</span>
         <button
           class="layer-select"
           type="button"
           :aria-pressed="selectedItemIdSet.has(item.id)"
           @click="onSelect(item.id, $event)"
         >
-          <Icon :icon="getItemIcon(item)" class="item-icon" aria-hidden="true" />
+          <img v-if="item.type === 'mouse'" src="@/assets/inspector/mouseMuted.svg?url" alt="" />
+          <img v-else-if="selectedItemIdSet.has(item.id)" src="@/assets/inspector/keySelected.svg?url" alt="" />
+          <img v-else src="@/assets/inspector/keyMuted.svg?url" alt="" />
           <span class="item-copy">
-            <span class="item-label">{{ getLayerItemLabel(item) }}</span>
+            <span class="item-label" :title="getLayerItemLabel(item)">{{ getLayerItemLabel(item) }}</span>
             <span class="item-meta">{{ item.width }} × {{ item.height }}</span>
           </span>
         </button>
@@ -165,14 +162,8 @@ const onDrop = (event: DragEvent, itemId: string): void => {
           @click.stop="emit('toggleVisibility', item.id)"
           @dragstart.prevent.stop
         >
-          <Icon
-            :icon="
-              hiddenItemIdSet.has(item.id)
-                ? 'mingcute:eye-close-line'
-                : 'mingcute:eye-2-line'
-            "
-            aria-hidden="true"
-          />
+          <Icon v-if="hiddenItemIdSet.has(item.id)" icon="mingcute:eye-close-line" aria-hidden="true" />
+          <img v-else src="@/assets/inspector/eye.svg?url" alt="" />
         </button>
       </li>
     </ul>
@@ -186,38 +177,25 @@ const onDrop = (event: DragEvent, itemId: string): void => {
   width: 100%;
   min-height: 0;
   overflow-y: auto;
-  color: #eef1f3;
-  background: #242629;
 }
 
 .layer-list {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
   margin: 0;
-  padding: 8px;
+  padding: 0;
   list-style: none;
 }
-
 .layer-item {
   position: relative;
   display: grid;
-  grid-template-columns: 28px minmax(0, 1fr) 36px;
+  grid-template-columns: 9px minmax(0, 1fr) 24px;
   align-items: center;
-  min-height: 52px;
-  overflow: visible;
-  color: #dce2e6;
-  background: rgba(255, 255, 255, 0.025);
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  border-radius: 6px;
+  gap: 8px;
+  padding: 0 12px 0 16px;
+  height: 34px;
   cursor: grab;
   user-select: none;
 
-  &:hover {
-    background: rgba(255, 255, 255, 0.055);
-    border-color: rgba(255, 255, 255, 0.14);
-  }
-
+  &:hover { background: #ffffff09; }
   &.is-selected {
     background: var(--kmsk-selection);
   }
@@ -238,17 +216,17 @@ const onDrop = (event: DragEvent, itemId: string): void => {
     z-index: 1;
     height: 2px;
     content: "";
-    background: #67c7d9;
+    background: var(--kmsk-accent);
     border-radius: 999px;
     box-shadow: 0 0 0 1px rgba(25, 25, 25, 0.8);
   }
 
   &.is-drop-before::before {
-    top: -3px;
+    top: -1px;
   }
 
   &.is-drop-after::after {
-    bottom: -3px;
+    bottom: -1px;
   }
 
   &:active {
@@ -256,84 +234,28 @@ const onDrop = (event: DragEvent, itemId: string): void => {
   }
 }
 
-.drag-handle {
-  display: inline-flex;
+.drag-handle, .item-meta { color: var(--panel-muted); }
+.layer-select, .visibility-button {
+  display: flex;
+  min-width: 0;
   align-items: center;
-  justify-content: center;
-  color: #879098;
-  font-size: 18px;
-}
-
-.layer-select,
-.visibility-button {
+  height: 100%;
+  padding: 0;
+  border: 0;
+  gap: 8px;
   color: inherit;
   background: transparent;
-  border: 0;
-
-  &:focus-visible {
-    outline: 2px solid #67c7d9;
-    outline-offset: -2px;
-  }
 }
-
-.layer-select {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  min-width: 0;
-  height: 100%;
-  padding: 6px 4px;
-  text-align: left;
-}
-
-.item-icon {
-  flex: 0 0 auto;
-  color: #bfc7cd;
-  font-size: 19px;
-}
-
-.item-copy {
-  display: flex;
-  min-width: 0;
-  flex-direction: column;
-  gap: 3px;
-}
-
-.item-label,
-.item-meta {
-  overflow: hidden;
-  line-height: 1.2;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.item-label {
-  font-size: 13px;
-  font-weight: 600;
-}
-
-.item-meta {
-  color: #929ca3;
-  font-size: 11px;
-}
-
+.item-copy { display: flex; flex: 1; min-width: 0; align-items: center; gap: 8px; }
+.item-label { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.item-meta { margin-left: auto; flex: none; font-size: 11px; }
 .visibility-button {
-  display: inline-flex;
-  align-items: center;
   justify-content: center;
-  width: 32px;
-  height: 32px;
-  margin-right: 4px;
-  color: #b8c0c6;
-  font-size: 18px;
+  height: 24px;
+  font-size: 16px;
   border-radius: 5px;
-
-  &:hover {
-    color: #ffffff;
-    background: rgba(255, 255, 255, 0.08);
-  }
+  &:hover { background: #ffffff12; }
 }
-
 .empty-state {
   margin: 0;
   padding: 32px 16px;

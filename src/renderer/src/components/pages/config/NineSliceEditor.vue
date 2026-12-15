@@ -4,7 +4,9 @@ import type { NineSliceInsets } from "@shared/types";
 import { getStoredImageSource } from "@shared/imageAssets";
 import { clampNineSliceInsets, MAX_NINE_SLICE_INSET, type ImageDimensions } from "@shared/keyAppearance";
 import KeyboardKeySurface from "@/components/KeyboardKeySurface.vue";
+import InspectorNumber from "./InspectorNumber.vue";
 
+/** 元画像の座標で四辺と伸縮結果を編集する。 */
 const { imageId, inheritsNormal, label, modelValue } = defineProps<{
   imageId: string;
   inheritsNormal: boolean;
@@ -42,6 +44,7 @@ const sourceStyle = computed(() => {
   };
 });
 
+/** 読み込んだ元画像に収まる範囲にガイドを調整する。 */
 const onLoad = (event: Event): void => {
   const image = event.target as HTMLImageElement;
   if (!image.naturalWidth || !image.naturalHeight) {
@@ -54,6 +57,7 @@ const onLoad = (event: Event): void => {
     if (edges.some(({ key }) => modelValue[key] !== clamped[key])) emit("update:modelValue", clamped);
   }
 };
+/** 元画像の寸法から初期ガイドを決める。 */
 const toggle = (enabled: boolean | string | number): void => {
   if (!enabled) { emit("update:modelValue", undefined); return; }
   if (!dimensions.value) return;
@@ -61,10 +65,12 @@ const toggle = (enabled: boolean | string | number): void => {
   const vertical = Math.min(12, Math.floor(dimensions.value.height / 4));
   emit("update:modelValue", { top: vertical, right: horizontal, bottom: vertical, left: horizontal });
 };
+/** 一辺の編集を反映する。 */
 const updateInset = (edge: keyof NineSliceInsets, value: number | null | undefined): void => {
   if (!modelValue || !dimensions.value || typeof value !== "number" || !Number.isFinite(value)) return;
   emit("update:modelValue", clampNineSliceInsets({ ...modelValue, [edge]: value }, dimensions.value));
 };
+/** 伸縮可能な中央領域を1px以上残す。 */
 const maxInset = (edge: keyof NineSliceInsets): number => {
   if (!dimensions.value || !modelValue) return 0;
   const opposite = { top: "bottom", right: "left", bottom: "top", left: "right" } as const;
@@ -98,82 +104,65 @@ const maxInset = (edge: keyof NineSliceInsets): number => {
         </template>
       </span>
     </button>
-    <p v-if="failed" class="hint" role="alert">画像を読み込めません。画像を選び直してください。</p>
-    <p v-if="inheritsNormal" class="hint">通常画像と同じ画像・9-slice設定を使用します。</p>
+    <section v-if="failed" class="panel-section" role="alert">画像を読み込めません。画像を選び直してください。</section>
+    <section v-else-if="inheritsNormal" class="panel-section">
+      <h3 class="panel-title">通常と同じ</h3>
+      <div class="panel-stack panel-note">
+        <span>通常の画像と9-slice設定を使います。</span>
+        <span>押下画像を変更すると個別に設定できます。</span>
+      </div>
+    </section>
     <template v-else>
-      <label class="slice-toggle">
-        <span>9-slice</span>
-        <ElSwitch
-          :model-value="!!modelValue"
-          :disabled="!dimensions || failed"
-          :aria-label="`${label}画像の9-slice`"
-          size="small"
-          @change="toggle"
-        />
-      </label>
-      <p class="hint">{{ modelValue ? '四隅を保ち、辺と中央だけを伸ばします。幅は元画像のpxです。' : '画像全体をキーの大きさに合わせて伸ばします。' }}</p>
-    </template>
-    <template v-if="effectiveInsets">
-      <div class="inset-grid">
-        <label v-for="edge in edges" :key="edge.key" class="inset-field">
-          <span>{{ edge.label }}</span>
-          <ElInputNumber
-            :model-value="effectiveInsets[edge.key]"
-            :min="0" :max="maxInset(edge.key)" :precision="0" :value-on-clear="0"
-            :controls="false" size="small"
-            :aria-label="`${label}画像の9-slice ${edge.label}`"
-            @update:model-value="updateInset(edge.key, $event)"
-          />
-        </label>
-      </div>
-      <span class="hint">伸縮プレビュー</span>
-      <div class="result-preview">
-        <KeyboardKeySurface :image-id="imageId" :nine-slice="effectiveInsets" />
-      </div>
+      <section class="panel-section">
+        <h3 class="panel-title">
+          9-slice
+          <ElSwitch class="panel-end" :model-value="!!modelValue" :disabled="!dimensions"
+            :aria-label="`${label}画像の9-slice`" size="small" @change="toggle" />
+        </h3>
+        <div class="panel-stack">
+          <span class="panel-note">{{ modelValue ? "四隅を保って伸縮 ・ 元画像のpx" : "画像全体をキーに合わせて伸縮" }}</span>
+          <div v-if="effectiveInsets" class="panel-pair">
+            <InspectorNumber v-for="edge in edges" :key="edge.key" :label="`${label}画像の9-slice ${edge.label}`"
+              :prefix="edge.label" suffix="px" :value="effectiveInsets[edge.key]"
+              :min="0" :max="maxInset(edge.key)" :precision="0" @change="updateInset(edge.key, $event)" />
+          </div>
+        </div>
+      </section>
+      <section v-if="effectiveInsets" class="panel-section">
+        <h3 class="panel-title">伸縮プレビュー</h3>
+        <div class="result-frame">
+          <div class="result-preview">
+            <KeyboardKeySurface :image-id="imageId" :nine-slice="effectiveInsets" />
+          </div>
+        </div>
+      </section>
     </template>
   </div>
 </template>
 
 <style scoped lang="scss">
-.slice-editor { display: grid; gap: 8px; }
-.slice-toggle { display: flex; align-items: center; justify-content: space-between; font-size: 12px; }
-.hint { margin: 0; color: var(--kmsk-text-secondary); font-size: 11px; line-height: 1.5; }
-.source-preview {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  box-sizing: border-box;
+.source-preview, .result-frame {
+  display: grid;
+  place-items: center;
   width: 100%;
-  height: 76px;
-  padding: 4px;
-  cursor: pointer;
-  background: var(--kmsk-surface-field);
-  border: 1px solid var(--kmsk-border);
-  border-radius: 6px;
-
-  &:focus-visible {
-    outline: 2px solid var(--kmsk-accent);
-    outline-offset: 2px;
-  }
+  background: var(--panel-inset);
 }
+.source-preview { height: 212px; border: 0; padding: 0 16px; }
 .source-frame {
   position: relative;
-  width: min(100%, calc(66px * var(--source-ratio, 1)));
+  width: min(100%, calc(112px * var(--source-ratio, 1)));
 }
-.source-image {
-  display: block;
-  width: 100%;
-  height: auto;
-}
-.guide { position: absolute; pointer-events: none; border: 0 dashed var(--kmsk-accent); }
+.source-image { display: block; width: 100%; }
+.guide { position: absolute; pointer-events: none; border: 0 solid var(--kmsk-accent); }
 .type-top, .type-bottom { right: 0; left: 0; border-top-width: 1px; }
 .type-top { top: var(--slice-top); }
 .type-bottom { bottom: var(--slice-bottom); }
 .type-left, .type-right { top: 0; bottom: 0; border-left-width: 1px; }
 .type-left { left: var(--slice-left); }
 .type-right { right: var(--slice-right); }
-.inset-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
-.inset-field { display: flex; align-items: center; gap: 6px; font-size: 12px; }
-.inset-field :deep(.el-input-number) { width: 100%; min-width: 0; }
-.result-preview { position: relative; height: 48px; }
+.result-frame { height: 120px; margin-top: var(--panel-gap); }
+.result-preview { position: relative; width: 234px; height: 48px; }
+@media (max-height: 710px) {
+  .source-preview { height: 150px; }
+}
 </style>

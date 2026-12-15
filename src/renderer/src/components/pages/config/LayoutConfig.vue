@@ -1,247 +1,57 @@
 <script setup lang="ts">
-import { Icon } from "@iconify/vue";
 import type { LayoutData } from "@shared/types";
-import { getStoredImageSource } from "@shared/imageAssets";
+import { createLayoutBackgroundStyle } from "@/utils/layoutBackground";
+import InspectorNumber from "./InspectorNumber.vue";
+import InspectorColor from "./InspectorColor.vue";
 
-const props = defineProps<{
-  layout?: LayoutData;
-}>();
+/** 未選択時に表示するキャンバスと背景の設定。 */
+const { layout } = defineProps<{ layout: LayoutData }>();
+const emit = defineEmits<{ change: [layout: LayoutData]; openImageDialog: [] }>();
 
-const emit = defineEmits<{
-  change: [layout: LayoutData];
-  openImageDialog: [];
-}>();
-
-const updateLayoutValue = (
-  key: "name" | "width" | "height",
-  value: string | number | undefined,
-): void => {
-  if (!props.layout || value === undefined) return;
-
-  emit("change", {
-    ...props.layout,
-    [key]: value,
-  });
-};
-
-const updateBackgroundColor = (color: string | null): void => {
-  if (!props.layout || !color) return;
-
-  emit("change", {
-    ...props.layout,
-    background: {
-      ...props.layout.background,
-      color,
-    },
-  });
-};
-
-const clearBackgroundImage = (): void => {
-  if (!props.layout) return;
-
-  emit("change", {
-    ...props.layout,
-    background: {
-      ...props.layout.background,
-      image: "",
-    },
-  });
+/** 背景色と画像のうち、操作した項目だけを変更する。 */
+const changeBackground = (patch: Partial<LayoutData["background"]>): void => {
+  emit("change", { ...layout, background: { ...layout.background, ...patch } });
 };
 </script>
+
 <template>
-  <section class="layout-config" v-if="props.layout">
-    <div class="form grid">
-      <ElInput
-        class="grid-span-2"
-        id="layout-name"
-        size="small"
-        placeholder="レイアウト名"
-        :model-value="props.layout.name"
-        @update:model-value="updateLayoutValue('name', $event)"
-      >
-        <template #prefix>
-          <span>名</span>
-        </template>
+  <details open class="panel-section">
+    <summary>キャンバス</summary>
+    <div class="panel-stack">
+      <ElInput id="layout-name" aria-label="レイアウト名" :model-value="layout.name"
+        @update:model-value="emit('change', { ...layout, name: $event })">
+        <template #prefix><span>名前</span></template>
       </ElInput>
-      <ElInputNumber
-        id="layout-w"
-        class="field-control"
-        size="small"
-        :controls="false"
-        :min="40"
-        :max="9999"
-        :step="1"
-        :model-value="props.layout.width"
-        @update:model-value="updateLayoutValue('width', $event)"
-      >
-        <template #prefix>
-          <span>W</span>
-        </template>
-      </ElInputNumber>
-      <ElInputNumber
-        id="layout-h"
-        class="field-control"
-        size="small"
-        :controls="false"
-        :min="40"
-        :max="9999"
-        :step="1"
-        :model-value="props.layout.height"
-        @update:model-value="updateLayoutValue('height', $event)"
-      >
-        <template #prefix>
-          <span>H</span>
-        </template>
-      </ElInputNumber>
+      <div class="panel-pair">
+        <InspectorNumber id="layout-w" label="キャンバスの幅" prefix="W" :value="layout.width"
+          :min="40" :max="4096" @change="emit('change', { ...layout, width: $event })" />
+        <InspectorNumber id="layout-h" label="キャンバスの高さ" prefix="H" :value="layout.height"
+          :min="40" :max="4096" @change="emit('change', { ...layout, height: $event })" />
+      </div>
     </div>
-
-    <ElDivider />
-
-    <div class="section-title">背景</div>
-    <div class="background-color-field">
-      <ElColorPicker
-        id="layout-background-color"
-        :model-value="props.layout.background.color"
-        @update:model-value="updateBackgroundColor"
-      />
-      <label for="layout-background-color">背景色</label>
-      <code>{{ props.layout.background.color }}</code>
+  </details>
+  <details open class="panel-section">
+    <summary>背景</summary>
+    <div class="panel-stack">
+      <InspectorColor label="背景色" :value="layout.background.color" @change="changeBackground({ color: $event })" />
+      <div class="background-preview" :style="createLayoutBackgroundStyle(layout.background)"
+        title="背景色の上に、画像をレイアウト全体に合わせて伸縮表示します。" />
+      <button class="image-slot" type="button" @click="emit('openImageDialog')">
+        <img src="@/assets/inspector/img.svg?url" alt="" />
+        {{ layout.background.image ? "背景画像を変更" : "背景画像を選択" }}
+        <img v-if="layout.background.image" class="panel-end" src="@/assets/inspector/next.svg?url" alt="" />
+        <img v-else class="panel-end" src="@/assets/inspector/plusMuted.svg?url" alt="" />
+      </button>
+      <button v-if="layout.background.image" class="panel-action panel-end" type="button"
+        @click="changeBackground({ image: '' })">割り当てを解除</button>
     </div>
-
-    <button
-      class="background-image-preview"
-      type="button"
-      aria-label="背景画像を選択"
-      @click="emit('openImageDialog')"
-    >
-      <img
-        v-if="props.layout.background.image"
-        :src="getStoredImageSource(props.layout.background.image)"
-        alt=""
-      />
-      <span v-else class="background-image-placeholder">
-        <Icon icon="mingcute:add-line" aria-hidden="true" />
-        <span>背景画像を選択</span>
-      </span>
-    </button>
-
-    <div class="background-image-actions">
-      <ElButton size="small" @click="emit('openImageDialog')">
-        <Icon icon="mingcute:pic-line" aria-hidden="true" />
-        <span>画像を選択</span>
-      </ElButton>
-      <ElButton
-        v-if="props.layout.background.image"
-        size="small"
-        plain
-        @click="clearBackgroundImage"
-      >
-        <Icon icon="mingcute:close-line" aria-hidden="true" />
-        <span>割り当てを解除</span>
-      </ElButton>
-    </div>
-    <p class="background-hint">
-      画像は背景色の上に、レイアウト全体へ合わせて伸縮表示されます。
-    </p>
-  </section>
+  </details>
 </template>
 
 <style scoped lang="scss">
-.layout-config {
-  padding: 20px;
-  color: #eef1f3;
-}
-.form {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 12px;
-
-  &.grid {
-    .grid-span-2 {
-      grid-column: 1 / -1;
-    }
-  }
-}
-.field-control {
-  width: 100%;
-}
-.section-title {
-  margin-bottom: 12px;
-  color: #dfe5ea;
-  font-size: 12px;
-  font-weight: 700;
-}
-.background-color-field {
-  display: grid;
-  grid-template-columns: auto 1fr auto;
-  align-items: center;
-  gap: 10px;
-  margin-bottom: 12px;
-
-  label {
-    color: #cbd3da;
-    font-size: 12px;
-  }
-
-  code {
-    color: #aeb6bd;
-    font-size: 11px;
-  }
-}
-.background-image-preview {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 100%;
-  min-height: 112px;
-  padding: 0;
-  overflow: hidden;
-  color: #aeb6bd;
-  background: rgba(255, 255, 255, 0.04);
-  border: 1px dashed rgba(255, 255, 255, 0.22);
-  border-radius: 6px;
-  cursor: pointer;
-
-  &:hover,
-  &:focus-visible {
-    border-color: #67c7d9;
-  }
-
-  &:focus-visible {
-    outline: 2px solid #67c7d9;
-    outline-offset: 2px;
-  }
-
-  img {
-    width: 100%;
-    height: 112px;
-    object-fit: fill;
-  }
-}
-.background-image-placeholder {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 6px;
-  font-size: 12px;
-
-  > svg {
-    font-size: 24px;
-  }
-}
-.background-image-actions {
-  display: flex;
-  gap: 8px;
-  margin-top: 10px;
-
-  :deep(.el-button > span) {
-    gap: 6px;
-  }
-}
-.background-hint {
-  margin: 10px 0 0;
-  color: #aeb6bd;
-  font-size: 12px;
-  line-height: 1.5;
+.background-preview {
+  aspect-ratio: 560 / 256;
+  border-radius: 5px;
+  background: var(--layout-background-color) var(--layout-background-image) center / 100% 100% no-repeat;
 }
 </style>
