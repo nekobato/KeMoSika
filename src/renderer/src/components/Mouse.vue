@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed } from "vue";
-import { getStoredImageSource } from "@shared/imageAssets";
+import { useDisplayImage } from "../composables/visualizer/useDisplayImage";
 import type {
   MouseData,
   MouseState,
@@ -34,6 +34,7 @@ const props = defineProps<{
   motion?: MouseMotionVisualState;
 }>();
 
+const resolveImage = useDisplayImage();
 const ringData = computed(() => ({
   size:
     props.data.ring?.size ??
@@ -78,7 +79,7 @@ const ringStyle = computed(() => {
   };
 
   if (images.ring) {
-    style.backgroundImage = `url("${getStoredImageSource(images.ring)}")`;
+    style.backgroundImage = `url("${resolveImage(images.ring)}")`;
     style.backgroundRepeat = "no-repeat";
     style.backgroundSize = "contain";
     style.backgroundPosition = "center";
@@ -99,7 +100,7 @@ const pointerStyle = computed<Record<string, string>>(() => {
   if (images.pointer) {
     return {
       ...base,
-      backgroundImage: `url("${getStoredImageSource(images.pointer)}")`,
+      backgroundImage: `url("${resolveImage(images.pointer)}")`,
       backgroundRepeat: "no-repeat",
       backgroundSize: "contain",
       backgroundPosition: "center",
@@ -172,7 +173,7 @@ const scrollIndicatorTracks = computed(() =>
 );
 
 const mouseImage = computed(() =>
-  getStoredImageSource(mouseLayers.value.baseImageId)
+  resolveImage(mouseLayers.value.baseImageId)
 );
 
 const dropShadowStyle = computed(() =>
@@ -195,7 +196,7 @@ const dropShadowStyle = computed(() =>
       <img
         v-for="layer in mouseLayers.buttonLayers"
         :key="layer.button"
-        :src="getStoredImageSource(layer.imageId)"
+        :src="resolveImage(layer.imageId)"
         class="mouse-overlay"
         alt=""
         aria-hidden="true"

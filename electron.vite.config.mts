@@ -1,11 +1,43 @@
 import { resolve } from "path";
+import { build } from "vite";
 import { defineConfig, externalizeDepsPlugin } from "electron-vite";
 import vue from "@vitejs/plugin-vue";
 import svgLoader from "vite-svg-loader";
 
+const aliases = {
+  "@": resolve(__dirname, "./src/renderer/src"),
+  "@shared": resolve(__dirname, "./src/shared")
+};
+
+/** Produce a standalone viewer in both dev and production, outside the Electron renderer. */
+const browserDisplay = {
+  name: "kemosika-browser-display",
+  async buildStart() {
+    await build({
+      configFile: false,
+      root: resolve("src/renderer"),
+      base: "/kemo/",
+      publicDir: false,
+      plugins: [vue()],
+      resolve: { alias: aliases },
+      build: {
+        outDir: resolve("out/kemo"),
+        emptyOutDir: false,
+        rolldownOptions: {
+          input: resolve("src/renderer/kemo.html"),
+          output: {
+            entryFileNames: "assets/view.js",
+            assetFileNames: "assets/view.[ext]"
+          }
+        }
+      }
+    });
+  }
+};
+
 export default defineConfig({
   main: {
-    plugins: [externalizeDepsPlugin()],
+    plugins: [externalizeDepsPlugin(), browserDisplay],
     build: {
       lib: {
         entry: resolve("src/main/index.ts"),
@@ -24,10 +56,7 @@ export default defineConfig({
   renderer: {
     plugins: [vue(), svgLoader()],
     resolve: {
-      alias: {
-        "@": resolve(__dirname, "./src/renderer/src"),
-        "@shared": resolve(__dirname, "./src/shared")
-      }
+      alias: aliases
     },
     css: {
       preprocessorOptions: {

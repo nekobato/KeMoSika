@@ -4,7 +4,7 @@ export {};
 
 declare global {
   interface Window {
-    /** Typed preload API, including persisted application settings. */
+    /** Typed preload API for trusted Electron windows. Browser display pages have no preload. */
     kemosikaApi: AppApi;
     openUrl: (e: Event, url: string) => void;
     removeLoading: () => void;

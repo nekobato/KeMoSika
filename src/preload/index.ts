@@ -7,6 +7,8 @@ import {
 import type {
   AppApi,
   AppInfo,
+  DisplayStatus,
+  InputStartResult,
   AppSettings,
   ConfigData,
   ImageListItem,
@@ -47,7 +49,11 @@ contextBridge.exposeInMainWorld("kemosikaApi", {
     ipcRenderer.on("settings:changed", listener);
     return () => ipcRenderer.removeListener("settings:changed", listener);
   },
-  startInputHook: async () => await invoke<boolean>("uiohook:start"),
+  startBrowserDisplay: (options) => invoke<DisplayStatus>("browser-display:start", options),
+  getBrowserDisplay: () => invoke<DisplayStatus>("browser-display:status"),
+  renewBrowserPasscode: () => invoke<DisplayStatus>("browser-display:renew-passcode"),
+  stopBrowserDisplay: () => invoke<DisplayStatus>("browser-display:stop"),
+  startInputHook: () => invoke<InputStartResult>("uiohook:start"),
   stopInputHook: async () => await invoke<boolean>("uiohook:stop"),
   getConfig: async () => await invoke<ConfigData>("config:get"),
   setConfig: async (data) => await invoke<ConfigData>("config:set", data),
@@ -74,7 +80,7 @@ contextBridge.exposeInMainWorld("kemosikaApi", {
   getKeyboardLockState: async () =>
     await invoke<KeyboardLockState>("keyboard:get-lock-state"),
   startVisualizer: async (options) =>
-    await invoke<boolean>("visualizer:start", options),
+    await invoke<InputStartResult>("visualizer:start", options),
   closeVisualizer: async () => await invoke<boolean>("visualizer:close"),
   onInput: (callback) => onPayload<VisualizerInputEvent>("input", callback),
   onKeyboardLockState: (callback) =>

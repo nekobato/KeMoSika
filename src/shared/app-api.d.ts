@@ -82,13 +82,42 @@ export type KeyboardLockStateListener = (
   state: KeyboardLockState
 ) => void;
 
+export type InputStartResult =
+  | { started: true }
+  | { started: false; reason: "permission" | "error" | "cancelled" };
+
+export type DisplayStart = {
+  source: "user" | "builtin";
+  layoutId: string;
+  address?: string;
+};
+
+export type DisplayStatus = {
+  networks: { name: string; address: string }[];
+  error?: string;
+  active?: {
+    layoutName: string;
+    width: number;
+    height: number;
+    urls: string[];
+    passcode?: string;
+    expiresAt?: number;
+    peer?: string;
+    streaming: boolean;
+  };
+};
+
 export type AppApi = {
+  startBrowserDisplay: (options: DisplayStart) => Promise<DisplayStatus>;
+  getBrowserDisplay: () => Promise<DisplayStatus>;
+  renewBrowserPasscode: () => Promise<DisplayStatus>;
+  stopBrowserDisplay: () => Promise<DisplayStatus>;
   getAppInfo: () => Promise<AppInfo>;
   openRepository: () => Promise<void>;
   getAppSettings: () => Promise<AppSettings>;
   setErrorReportingEnabled: (enabled: boolean) => Promise<AppSettings>;
   onAppSettingsChanged: (listener: (settings: AppSettings) => void) => () => void;
-  startInputHook: () => Promise<boolean>;
+  startInputHook: () => Promise<InputStartResult>;
   stopInputHook: () => Promise<boolean>;
   getConfig: () => Promise<ConfigData>;
   setConfig: (data: ConfigData) => Promise<ConfigData>;
@@ -109,7 +138,7 @@ export type AppApi = {
   listImages: () => Promise<ImageListItem[]>;
   listFonts: () => Promise<string[]>;
   getKeyboardLockState: () => Promise<KeyboardLockState>;
-  startVisualizer: (options: VisualizerStartOptions) => Promise<boolean>;
+  startVisualizer: (options: VisualizerStartOptions) => Promise<InputStartResult>;
   closeVisualizer: () => Promise<boolean>;
   onInput: (listener: InputEventListener) => void;
   onKeyboardLockState: (listener: KeyboardLockStateListener) => void;

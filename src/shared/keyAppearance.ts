@@ -83,9 +83,10 @@ export const clampNineSliceInsets = (
 export const createNineSliceStyle = (
   imageId: string,
   insets: NineSliceInsets,
-  dimensions: ImageDimensions
+  dimensions: ImageDimensions,
+  resolveImage = getStoredImageSource
 ): Record<string, string> => {
-  const source = getStoredImageSource(imageId);
+  const source = resolveImage(imageId);
   if (!source || !Number.isFinite(dimensions.width) || !Number.isFinite(dimensions.height)
     || dimensions.width <= 0 || dimensions.height <= 0) return {};
   const edges = clampNineSliceInsets(insets, dimensions);

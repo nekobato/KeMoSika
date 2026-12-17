@@ -3,6 +3,7 @@
     "composite": true,
     "skipLibCheck": true,
     "allowImportingTsExtensions": true,
+    "resolveJsonModule": true,
     "module": "ESNext",
     "moduleResolution": "bundler",
     "allowSyntheticDefaultImports": true,
@@ -12,6 +13,17 @@
   },
   "include": [
     "src/main/**/*.ts",
-    "src/shared/**/*.ts"
-  ]
+    "src/shared/**/*.ts",
+    "src/renderer/src/constants/defaultLayouts.ts",
+    "src/renderer/src/constants/layouts/*.ts",
+    "src/renderer/src/constants/layouts/json/*.json",
+    "src/renderer/src/constants/mouseMotion.ts",
+    "src/renderer/src/components/mouseLayers.ts",
+    "src/renderer/src/utils/keyActivation.ts",
+    "src/renderer/src/utils/keyCodes.ts",
+    "src/renderer/src/utils/keyText.ts",
+    "src/renderer/src/utils/mouseButtons.ts",
+    "src/renderer/src/utils/mouseMotion.ts"
+  ],
+  "exclude": ["src/renderer/**/*.test.ts"]
 }
