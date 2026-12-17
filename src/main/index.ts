@@ -56,6 +56,8 @@ import {
 } from "./keyboard-lock-state";
 import { createMouseButtonNormalizer } from "./mouse-button-normalizer";
 import { normalizeVisualizerInput } from "./input-normalizer";
+import { createInputLifecycle } from "./inputLifecycle";
+import { createBrowserDisplay } from "./browserDisplay/controller";
 import { DEFAULT_KEY_IMAGE_RECORDS } from "../shared/imageAssets.ts";
 
 initSentry();
@@ -65,6 +67,7 @@ app.disableHardwareAcceleration();
 
 let editorWindow: BrowserWindow | null;
 let visualizerWindow: BrowserWindow | null;
+let quitting = false;
 let accessibilityTrusted = process.platform !== "darwin";
 
 const keyboardLockStateTracker = createKeyboardLockStateTracker({
@@ -114,16 +117,19 @@ uIOhook.on("input", (event) => {
     );
   }
 
-  const visualizerInput = normalizeVisualizerInput(normalization.event);
-  if (visualizerInput) {
-    visualizerWindow?.webContents.send("input", visualizerInput);
-  }
-
   if (event.type === EventType.EVENT_KEY_PRESSED) {
     const state = keyboardLockStateTracker.press(event.keycode);
     if (state) sendKeyboardLockState(state);
   } else if (event.type === EventType.EVENT_KEY_RELEASED) {
     keyboardLockStateTracker.release(event.keycode);
+  }
+
+  const visualizerInput = normalizeVisualizerInput(normalization.event);
+  if (visualizerInput) {
+    if (inputLifecycle.has("visualizer") || inputLifecycle.has("manual")) {
+      visualizerWindow?.webContents.send("input", visualizerInput);
+    }
+    browserDisplay.input(visualizerInput);
   }
 });
 
@@ -145,6 +151,15 @@ const handleRendererInvoke = <T>(
 ): void => {
   ipcMain.handle(channel, async (event, payload) => {
     assertAllowedIpcSender(event);
+    if (channel.startsWith("browser-display:")) {
+      // A final poll can arrive after before-quit has withdrawn the editor and server.
+      if (quitting) return { networks: [] };
+      if (!editorWindow || editorWindow.isDestroyed() ||
+          event.sender !== editorWindow.webContents ||
+          event.senderFrame !== editorWindow.webContents.mainFrame) {
+        throw new Error("ブラウザ表示はメイン画面から操作してください。");
+      }
+    }
     return await handler(event, payload);
   });
 };
@@ -237,6 +252,37 @@ function setMenu() {
   Menu.setApplicationMenu(Menu.buildFromTemplate(template));
 }
 
+const inputLifecycle = createInputLifecycle({
+  permitted: () => ensureAccessibilityPermission(false),
+  prepare: async () => {
+    mouseButtonNormalizer.reset();
+    await synchronizeKeyboardLockState();
+  },
+  start: () => uIOhook.start(),
+  stop: () => {
+    uIOhook.stop();
+    mouseButtonNormalizer.reset();
+  }
+});
+
+const browserDisplay = createBrowserDisplay({
+  acquire: () => inputLifecycle.acquire("browser"),
+  release: () => inputLifecycle.release("browser"),
+  permitted: () => ensureAccessibilityPermission(false),
+  locks: keyboardLockStateTracker.snapshot
+});
+
+/** Browser sharing must end even when the hidden visualizer keeps Electron alive. */
+const openEditor = (): BrowserWindow => {
+  const win = createEditorWindow();
+  win.once("closed", () => {
+    browserDisplay.stop();
+    inputLifecycle.release("manual");
+    if (editorWindow === win) editorWindow = null;
+  });
+  return win;
+};
+
 registerMediaSchemePrivileges();
 
 app.on("window-all-closed", () => {
@@ -246,13 +292,15 @@ app.on("window-all-closed", () => {
 });
 
 app.on("activate", () => {
-  if (BrowserWindow.getAllWindows().length === 0) {
-    editorWindow = createEditorWindow();
+  if (!quitting && !editorWindow) {
+    editorWindow = openEditor();
   }
 });
 
 app.on("before-quit", () => {
-  uIOhook.stop();
+  quitting = true;
+  browserDisplay.stop();
+  inputLifecycle.shutdown();
   globalShortcut.unregisterAll();
   editorWindow?.removeAllListeners();
   visualizerWindow?.removeAllListeners();
@@ -270,28 +318,22 @@ app
   .then(() => {
     registerMediaProtocol(() => store.getStore().images ?? []);
 
-    handleRendererInvoke("uiohook:start", async () => {
-      console.log("uiohook:start");
-      if (!ensureAccessibilityPermission(true)) {
-        showAccessibilityDialog();
-        return { started: false, reason: "permission" };
-      }
-
-      try {
-        mouseButtonNormalizer.reset();
-        await synchronizeKeyboardLockState();
-        uIOhook.start();
-        return { started: true };
-      } catch (error) {
-        console.error("uIOhook.start failed", error);
-        return { started: false, reason: "error" };
-      }
+    handleRendererInvoke("browser-display:start", (_, payload) => browserDisplay.start(payload));
+    handleRendererInvoke("browser-display:status", () => browserDisplay.status());
+    handleRendererInvoke("browser-display:renew-passcode", () => browserDisplay.renew());
+    handleRendererInvoke("browser-display:stop", () => {
+      browserDisplay.stop();
+      return browserDisplay.status();
     });
 
-    handleRendererInvoke("uiohook:stop", async () => {
-      console.log("uiohook:stop");
-      uIOhook.stop();
-      mouseButtonNormalizer.reset();
+    handleRendererInvoke("uiohook:start", async () => {
+      const result = await inputLifecycle.acquire("manual");
+      if (!result.started && result.reason === "permission") showAccessibilityDialog();
+      return result;
+    });
+
+    handleRendererInvoke("uiohook:stop", () => {
+      inputLifecycle.release("manual");
       return true;
     });
 
@@ -326,7 +368,12 @@ app
 
     handleRendererInvoke("config:set", async (_, data) => {
       const config = parseConfigData(data);
-      console.log("set:config", data);
+      for (const item of store.getStore().layouts) {
+        if (!config.layouts.some(next => next.id === item.id)) browserDisplay.removed("layout", item.id);
+      }
+      for (const item of store.getStore().images) {
+        if (!config.images.some(next => next.id === item.id)) browserDisplay.removed("image", item.id);
+      }
       return store.setStore(config);
     });
 
@@ -344,6 +391,7 @@ app
     handleRendererInvoke("layout:delete", async (_, payload) => {
       const id = parseId(payload);
       store.deleteLayout(id);
+      browserDisplay.removed("layout", id);
       return store.getStore();
     });
 
@@ -440,6 +488,7 @@ app
       const index = images.findIndex((item) => item.id === id);
       if (index > -1) {
         deleteImage(images[index].fileName);
+        browserDisplay.removed("image", id);
         images.splice(index, 1);
       }
       store.setImages(images);
@@ -470,38 +519,24 @@ app
           return { started: false, reason: "permission" };
         }
 
-        visualizerWindow?.setContentSize(
-          options.size.width,
-          options.size.height
-        );
-        visualizerWindow?.show();
-        console.log("visualizer:start", options);
-        visualizerWindow?.webContents.send("visualizer:start", options);
-
-        try {
-          mouseButtonNormalizer.reset();
-          await synchronizeKeyboardLockState();
-          uIOhook.start();
-          return { started: true };
-        } catch (error) {
-          console.error("visualizer uIOhook.start failed", error);
-          const options: Electron.MessageBoxOptions = {
-            type: "error",
-            buttons: ["OK"],
-            defaultId: 0,
-            title: "入力フックの開始に失敗しました",
-            message: "アクセシビリティ権限が付与されているか確認してください。",
-            detail: String(error)
-          };
-          const parentWindow = visualizerWindow || editorWindow;
-          if (parentWindow) void dialog.showMessageBox(parentWindow, options);
-          else void dialog.showMessageBox(options);
-          return { started: false, reason: "error" };
+        const result = await inputLifecycle.acquire("visualizer");
+        if (!result.started) {
+          if (result.reason !== "cancelled") {
+            void dialog.showErrorBox("入力の取得に失敗しました",
+              "アクセシビリティ権限を確認してから、もう一度お試しください。");
+          }
+          return result;
         }
+        visualizerWindow?.setContentSize(options.size.width, options.size.height);
+        visualizerWindow?.show();
+        visualizerWindow?.webContents.send("visualizer:start", options);
+        sendKeyboardLockState(keyboardLockStateTracker.snapshot());
+        return result;
       }
     );
 
     handleRendererInvoke("visualizer:close", async () => {
+      inputLifecycle.release("visualizer");
       visualizerWindow?.webContents.send("visualizer:close");
       visualizerWindow?.hide();
       visualizerWindow?.setSize(0, 0);
@@ -509,12 +544,10 @@ app
     });
   })
   .then(() => {
-    editorWindow = createEditorWindow();
+    editorWindow ??= openEditor();
     visualizerWindow = createVisualizerWindow();
 
     visualizerWindow?.on("hide", () => {
-      console.log("visualizer:hide");
-      uIOhook.stop();
-      mouseButtonNormalizer.reset();
+      inputLifecycle.release("visualizer");
     });
   });

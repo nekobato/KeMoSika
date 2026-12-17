@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
 import type { NineSliceInsets } from "@shared/types";
-import { getStoredImageSource } from "@shared/imageAssets";
+import { useDisplayImage } from "../composables/visualizer/useDisplayImage";
 import { createNineSliceStyle, type ImageDimensions } from "@shared/keyAppearance";
 
 const { imageId = "", isDown = false, nineSlice } = defineProps<{
@@ -10,11 +10,12 @@ const { imageId = "", isDown = false, nineSlice } = defineProps<{
   nineSlice?: NineSliceInsets;
 }>();
 
+const resolveImage = useDisplayImage();
 const dimensions = ref<ImageDimensions>();
 watch(() => imageId, () => { dimensions.value = undefined; });
 const sliced = computed(() => !!nineSlice && !!dimensions.value);
 const surfaceStyle = computed(() => nineSlice && dimensions.value
-  ? createNineSliceStyle(imageId, nineSlice, dimensions.value)
+  ? createNineSliceStyle(imageId, nineSlice, dimensions.value, resolveImage)
   : {});
 
 const onLoad = (event: Event): void => {
@@ -36,7 +37,7 @@ const onLoad = (event: Event): void => {
       v-if="imageId"
       class="image"
       :class="{ 'is-measuring': sliced }"
-      :src="getStoredImageSource(imageId)"
+      :src="resolveImage(imageId)"
       alt=""
       @load="onLoad"
       @error="dimensions = undefined"

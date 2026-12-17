@@ -8,6 +8,7 @@ import type { LayoutData, LayoutItemData } from "@shared/types";
 import { useRoute, useRouter } from "vue-router";
 import Header from "@/components/Header.vue";
 import Mouse from "@/components/Mouse.vue";
+import BrowserDisplayDialog from "@/components/BrowserDisplayDialog.vue";
 import FloatActions from "@/components/FloatActions/FloatActions.vue";
 import type { TreeInstance } from "element-plus";
 import { showErrorMessage } from "@/services/message";
@@ -517,6 +518,7 @@ const handleNodeSelect = async (node: LayoutTreeNode) => {
             <Icon icon="mingcute:download-2-line" class="action-icon" />
             <span class="action-label">エクスポート</span>
           </ElButton>
+          <BrowserDisplayDialog :layout="selectedLayout" :source="selectedLayoutSource" />
           <ElButton
             class="float-action-button type-primary"
             data-testid="visualizer-start-button"

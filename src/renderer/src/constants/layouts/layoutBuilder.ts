@@ -1,5 +1,5 @@
 import type { KeyboardKeyData, LayoutData } from "@shared/types";
-import { getDefaultShiftCharacter } from "@/utils/keyText";
+import { getDefaultShiftCharacter } from "../../utils/keyText.ts";
 
 const defaultKeyWidth = 52;
 const defaultKeyHeight = 52;
