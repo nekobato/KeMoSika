@@ -39,7 +39,13 @@ import type {
   ImageSelectionTarget,
   InputImageType,
 } from "@/types/app";
-import { useEditLayout } from "@/composables/edit/useEditLayout";
+import { createKeySet, partNames, matchingCap, placeBeside, namedKey, type Part } from "@/composables/edit/parts";
+import type { Binding } from "@/composables/edit/keySettings";
+import { getActiveKeyboardCodes, isKeyboardKeyActive } from "@/utils/keyActivation";
+import { alignmentLine, arrange, type Anchor, type Direction } from "@/composables/edit/alignment";
+import AlignmentDialog from "@/components/pages/edit/AlignmentDialog.vue";
+import InputRecorder from "@/components/pages/edit/InputRecorder.vue";
+import { createKey, createMouse, useEditLayout } from "@/composables/edit/useEditLayout";
 import { useEditItemByKey } from "@/composables/edit/useEditItemByKey";
 import { showErrorMessage } from "@/services/message";
 import router from "@/router";
@@ -99,7 +105,7 @@ const done = () => {
 };
 
 const { showSave, cancelLeave, retrySave, awaitSave } = useEditorExit(() => beforeTrialLeave());
-const { addKey, addMouse, place } = useEditLayout();
+const { addKey, addMouse } = useEditLayout();
 const { updateItemByKey, canPaste } = useEditItemByKey();
 const asideTab = ref<"layers" | "settings">("settings");
 const imageDetail = ref<KeyboardKeyImageState>();
@@ -129,6 +135,12 @@ const layout = computed<LayoutData | undefined>(() =>
   store.$state.layouts.find((layout) => layout.id === route.params.layoutId),
 );
 const items = computed(() => (layout.value ? layout.value.keys : []));
+const aligning = ref(false);
+const recording = ref(false);
+const recorded = ref<string[]>([]);
+const highlighted = computed(() => getActiveKeyboardCodes(recorded.value, {
+  capsLock: false, numLock: false, scrollLock: false
+}));
 const labelDraft = ref<KeyboardKeyData>();
 const itemsCount = computed(() => (items.value ? items.value.length : 0));
 const {
@@ -164,7 +176,7 @@ const snapFirstDrag = (item: LayoutItemData, x: number, y: number) => {
 };
 
 const itemIdSelectors = computed(() =>
-  trial.value ? [] : activeKeyIndexes.value
+  trial.value || recording.value ? [] : activeKeyIndexes.value
     .map((index) => items.value?.[index])
     .filter(
       (item): item is LayoutItemData =>
@@ -293,6 +305,11 @@ const stopCanvasPan = (event?: PointerEvent) => {
 const onCanvasPointerDown = (event: PointerEvent) => {
   const preview = previewRef.value;
   if (!preview || event.button !== 0 || !event.isPrimary) return;
+  if (recording.value) {
+    event.preventDefault();
+    event.stopPropagation();
+    return;
+  }
   if (trial.value) {
     event.preventDefault();
     event.stopPropagation();
@@ -459,8 +476,32 @@ const restoreLayout = (redo: boolean) => {
   if (redo ? store.redo() : store.undo()) updateSelectionFrame();
 };
 
+/** 記録の確認を終えたら、点灯と選択枠を元に戻す。 */
+const endRecording = () => {
+  recording.value = false;
+  recorded.value = [];
+  updateSelectionFrame();
+};
+
+/** 入力を受け付ける場所を記録用のダイアログに限定する。 */
+const startRecording = () => {
+  if (labelDraft.value) return notify("表示名の編集を完了してから記録してください。", false);
+  dismiss();
+  recording.value = true;
+  updateSelectionFrame();
+};
+
+/** 記録した1個もキーセットも、選択と履歴の単位を追加操作に合わせる。 */
+const insertParts = (keys: LayoutItemData[], message: string) => {
+  const previous = [...selectedItemIds.value];
+  if (!layout.value || !store.addItems(layout.value.id, keys)) return;
+  endRecording();
+  selectRange(keys.map(key => key.id));
+  notify(message, true, previous);
+};
+
 /** 初回追加は表示中央、ドロップ時は指定点をレイアウト座標として使用する。 */
-const placePart = (type: "key" | "mouse", pointer?: PointerEvent) => {
+const insertionPoint = (pointer?: PointerEvent) => {
   const bounds = previewRef.value?.getBoundingClientRect();
   const data = layout.value;
   if (!bounds || !data) return;
@@ -473,14 +514,55 @@ const placePart = (type: "key" | "mouse", pointer?: PointerEvent) => {
     if (Math.abs(center.x - data.width / 2) * zoom.value < 1) center.x = data.width / 2;
     if (Math.abs(center.y - data.height / 2) * zoom.value < 1) center.y = data.height / 2;
   }
-  const previous = [...selectedItemIds.value];
-  const id = place(type, {
-    x: position(center.x - 24) + 24, y: position(center.y - 24) + 24
+  return center;
+};
+
+/** 画面内の配信領域に空きがあるときだけ既存キーの隣に置く。 */
+const additions = (keys: KeyboardKeyData[], center: { x: number; y: number }, drop = false) => {
+  const styled = keys.map(key => matchingCap(key, items.value).key);
+  const area = previewRef.value;
+  const data = layout.value;
+  if (drop || !area || !data) return styled;
+  const dx = area.clientWidth / zoom.value / 2;
+  const dy = area.clientHeight / zoom.value / 2;
+  const x = Math.max(0, center.x - dx);
+  const y = Math.max(0, center.y - dy);
+  return placeBeside(styled, items.value, {
+    x, y, width: Math.min(data.width, center.x + dx) - x, height: Math.min(data.height, center.y + dy) - y
   });
-  if (id) {
-    onSelectLayerItem({ itemId: id, additive: false, range: false });
-    notify(type === "key" ? "キーを追加しました" : "マウスを追加しました", true, previous);
+};
+
+/** 配置済みの同じ入力とは別に、新しい ID で追加する。 */
+const placePart = (type: Part, pointer?: PointerEvent) => {
+  const center = insertionPoint(pointer);
+  if (!center) return;
+  if (type === "key" || type === "mouse") {
+    const point = { x: position(center.x - 24) + 24, y: position(center.y - 24) + 24 };
+    insertParts([type === "key" ? createKey(point) : createMouse(point)], partNames[type] + "を追加しました");
+    return;
   }
+  const keys = createKeySet(type, center, () => createKey(center));
+  insertParts(additions(keys, center, !!pointer), (type === "space" ? "Space" : partNames[type] + " の4個") + "を追加しました");
+};
+
+/** 記録の確定まで名前や入力を保存しない。 */
+const addRecorded = (binding: Binding, label: string) => {
+  const center = insertionPoint();
+  if (!center || !recording.value || !label.trim() || !binding.codeMap.length) return;
+  insertParts(additions([namedKey(createKey(center), center, binding, label)], center), "「" + label + "」を追加しました");
+};
+
+/** 確定時の選択で再計算し、プレビューや同じ位置への適用は履歴に積まない。 */
+const applyAlignment = (axis: Direction, anchor: Anchor, gap: number) => {
+  if (!layout.value || layout.value.id !== store.activeLayout?.id) return;
+  const positions = arrange(alignmentLine(selectedItems.value, axis), axis, anchor, gap);
+  if (!positions) return;
+  aligning.value = false;
+  const targets = new Map(selectedItems.value.map(item => [item.id, item]));
+  if (!positions.some(entry => targets.get(entry.id)?.[axis] !== entry.value)) return;
+  for (const entry of positions) targets.get(entry.id)![axis] = entry.value;
+  if (store.commitEdits(layout.value.id)) notify(positions.length + "個を整列しました", true, selectedItemIds.value);
+  updateSelectionFrame();
 };
 
 const isItemHidden = (itemId: string): boolean =>
@@ -741,7 +823,7 @@ const onDeleteLayout = async () => {
 
 /** 編集で扱うキーだけを引き受け、ウィンドウの終了や Tab 移動を妨げない。 */
 const onKeyDown = (e: KeyboardEvent) => {
-  if (e.isComposing || labelDraft.value || showSave.value || showImageDialog.value || menu.value || actionsOpen.value ||
+  if (e.isComposing || recording.value || aligning.value || labelDraft.value || showSave.value || showImageDialog.value || menu.value || actionsOpen.value ||
     document.querySelector(".editor-dialog, .el-popper:not([aria-hidden='true']) [role='listbox']")) return;
   if (trial.value) {
     if (e.key === "Escape") finishTrial();
@@ -958,19 +1040,19 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <component :is="modern ? StudioLayout : ConfigLayout" :panel="panel" :shelved="!!trial">
+  <component :is="modern ? StudioLayout : ConfigLayout" :panel="panel" :shelved="!!trial || recording">
     <template #header>
-      <StudioBar v-if="modern" :name="layout?.name" editable @menu="openMenu">
+      <StudioBar v-if="modern" :name="layout?.name" :editable="!recording" @menu="openMenu">
         <button v-if="store.saveStatus === 'failed'" class="studio-button failure" @click="showSave = true">未保存・再試行</button>
-        <button class="studio-button compact" title="元に戻す" aria-label="元に戻す" :disabled="!!trial || !store.canUndo"
+        <button class="studio-button compact" title="元に戻す" aria-label="元に戻す" :disabled="recording || !!trial || !store.canUndo"
           @click="restoreLayout(false)"><StudioIcon name="undo" /></button>
-        <button class="studio-button compact" title="やり直す" aria-label="やり直す" :disabled="!!trial || !store.canRedo"
+        <button class="studio-button compact" title="やり直す" aria-label="やり直す" :disabled="recording || !!trial || !store.canRedo"
           @click="restoreLayout(true)"><StudioIcon name="redo" /></button>
         <span class="bar-divider" />
-        <button class="studio-button" :aria-pressed="panel && !trial" @click="togglePanel">
+        <button class="studio-button" :disabled="recording" :aria-pressed="panel && !trial && !recording" @click="togglePanel">
           <StudioIcon :name="panel ? 'selectedLayers' : 'layers'" />レイヤー
         </button>
-        <button class="studio-button primary done" @click="done">完了</button>
+        <button class="studio-button primary done" :disabled="recording" @click="done">完了</button>
       </StudioBar>
       <Header v-else>
         <ElButton v-if="store.saveStatus === 'failed'" text type="danger" style="-webkit-app-region: no-drag"
@@ -1008,7 +1090,8 @@ onUnmounted(() => {
                   class="configurable"
                   :id="item.id"
                   :class="{ trying: trial && trialIds.includes(item.id) }"
-                  :is-down="!!trialItems && showPressed && trialIds.includes(item.id)"
+                  :is-down="recording ? isKeyboardKeyActive(item.codeMap, highlighted, item.activationMode)
+                    : !!trialItems && showPressed && trialIds.includes(item.id)"
                   :key-data="labelDraft?.id === item.id ? labelDraft : item"
                 />
                 <Mouse
@@ -1058,24 +1141,27 @@ onUnmounted(() => {
             </div>
           </div>
         </div>
-        <div v-if="modern && layout && !items.length && tray === 'parts'" class="intro">
+        <div v-if="modern && !recording && layout && !items.length && tray === 'parts'" class="intro">
           <b>最初のキーを置きましょう</b>
           <span>下のパーツから選ぶか、キャンバスにドラッグしてください。</span>
           <button class="studio-button framed" @click="placePart('key')">キーを置く</button>
         </div>
-        <div v-if="modern && !trial && layout?.keys.length" class="selection-tools">
+        <div v-if="modern && !recording && !trial && layout?.keys.length" class="selection-tools">
           <button v-if="!selectedItemsCount" class="studio-button" @click="actionsOpen = true">
             <StudioIcon name="multiple" />複数選択
           </button>
           <template v-else>
             <strong>{{ selectedItemsCount > 1 ? selectedItemsCount + '個選択中' : itemName(selectedItems[0]) }}</strong>
             <button v-if="!panel" class="studio-button" @click="togglePanel">プロパティ</button>
+            <button v-if="selectedItemsCount > 1" class="studio-button compact" title="整列と間隔" aria-label="整列と間隔" @click="aligning = true">
+              <StudioIcon name="barAlign" />
+            </button>
             <button v-if="!panel && selectedItemsCount > 1" class="studio-button" @click="selectionCommand('duplicate')">複製</button>
             <button class="studio-button compact" aria-label="選択した項目" title="選択した項目" @click="actionsOpen = true"><StudioIcon name="more" /></button>
             <button class="studio-button compact" aria-label="選択を解除" title="選択を解除" @click="clearSelection"><StudioIcon name="close" /></button>
           </template>
         </div>
-        <div v-if="modern && !trial && notice && !notice.removed" class="edit-notice" role="status">
+        <div v-if="modern && !recording && !trial && notice && !notice.removed" class="edit-notice" role="status">
           <span>{{ notice.text }}</span>
           <button v-if="notice.revision !== undefined" class="studio-button" @click="undoNotice">取り消す</button>
           <button class="studio-button compact" aria-label="通知を閉じる" @click="dismiss"><StudioIcon name="close" /></button>
@@ -1116,14 +1202,18 @@ onUnmounted(() => {
     </template>
     <template #panel>
       <StudioInspector v-if="layout" :layout="layout" :selected="selectedItems" :hidden="hiddenItemIds" :detail="detail"
-        @close="togglePanel" @actions="actionsOpen = true" @settings="menu = 'settings'"
+        @close="togglePanel" @align="aligning = true" @actions="actionsOpen = true" @settings="menu = 'settings'"
         @select="onSelectLayerItem" @range="selectRange" @detail="detailId = $event"
         @toggle="onToggleLayerVisibility" @reorder="onReorderLayers" @refresh="updateSelectionFrame"
         @image="openLibrary" @label="labelDraft = $event" @message="notify($event, true, selectedItemIds)"
         @background="showTab('background')" @styles="showTab('styles')" />
     </template>
     <template #tray>
-      <div class="tray-tabs" :class="{ styling: trial }">
+      <div v-if="recording" class="record-tray">
+        <InputRecorder adding :items="items" :index="0" :binding="{ codeMap: [] }" @preview="recorded = $event"
+          @create="addRecorded" @manual="placePart('key')" @cancel="endRecording" />
+      </div>
+      <div v-else class="tray-tabs" :class="{ styling: trial }">
         <button v-for="tab in tabs" :key="tab.id" class="studio-button tab"
           :aria-pressed="!collapsed && tray === tab.id" @click="showTab(tab.id)">
           <StudioIcon :name="!collapsed && tray === tab.id ? tab.active : tab.icon" />{{ tab.title }}
@@ -1140,14 +1230,14 @@ onUnmounted(() => {
         <button class="studio-button compact collapse" :aria-label="collapsed ? 'トレイを開く' : 'トレイを閉じる'"
           :aria-expanded="!collapsed" @click="fold"><StudioIcon name="collapse" /></button>
       </div>
-      <div v-if="layout && !collapsed" class="tray-body">
+      <div v-if="!recording && layout && !collapsed" class="tray-body">
         <StyleShelf v-if="trial" :current="candidate" :pressed="showPressed" @try="candidate = $event" @layouts="openLayoutImport" @press="showPressed = $event" />
         <div v-if="tray === 'images'" class="image-tray">
           <button class="studio-button framed" @click="openLibrary()"><StudioIcon name="plus" />取り込む</button>
           <ImageTiles v-if="store.images.length" tray :images="store.images" @choose="openLibrary(undefined, $event)" />
           <small v-else>ライブラリに画像がありません。</small>
         </div>
-        <PartsTray v-if="tray === 'parts'" @place="placePart" />
+        <PartsTray v-if="tray === 'parts'" @place="placePart" @record="startRecording" />
         <BackgroundTray v-if="tray === 'background'" v-model:surface="surface" :layout="layout"
           @choose-image="openLibrary('background')" />
       </div>
@@ -1245,7 +1335,8 @@ onUnmounted(() => {
     @change="setRange($event); rangeOpen = false" />
   <StyleTrialNotice v-if="trialWarning" :warning="trialWarning" :has-keys="hasKeys" :count="trialIds.length" :valid="trialValid"
     @cancel="resolveTrial(false)" @select="pickKey" @discard="finishTrial" @apply="applyTrial" />
-  <SelectionActions v-if="actionsOpen" :items="items" :count="selectedItemsCount" :can-paste="canPaste"
+  <AlignmentDialog v-if="aligning && layout" :layout="layout" :selected="selectedItems" @apply="applyAlignment" @cancel="aligning = false" />
+  <SelectionActions v-if="actionsOpen" @align="actionsOpen = false; aligning = true" :items="items" :count="selectedItemsCount" :can-paste="canPaste"
     @close="actionsOpen = false" @command="selectionCommand" @range="selectRange" />
   <EditorDialog v-if="notice?.removed" :title="notice.text" :icon="restoreIcon" @cancel="dismiss">
     <div class="studio-group">
@@ -1267,6 +1358,7 @@ onUnmounted(() => {
 .guide { position: absolute; display: block; pointer-events: none; background: var(--accent); z-index: 5; }
 .guide.vertical { top: 0; height: 100%; width: 1px; }
 .guide.horizontal { left: 0; width: 100%; height: 1px; }
+.record-tray { height: 204px; }
 .selection-tools, .edit-notice {
   position: absolute; display: flex; align-items: center; z-index: 2; background: white;
   box-shadow: 0 2px 12px #19316d12, 0 0 0 1px var(--line); border-radius: 8px;

@@ -71,3 +71,10 @@ test("K06: six digits only, and recoloring does not add labels or move keys", ()
   assert.deepEqual(target, { ...key, id: "A", text: { ...label, color: "#2856D5" } });
   assert.equal(key.text, undefined);
 });
+
+test("N06: Meta key release finishes missing letter releases without dropping held Shift", () => {
+  const combo = { held: ["MetaLeft", "KeyZ"], codes: ["MetaLeft", "Z"] };
+  assert.deepEqual(releaseCode(combo, "MetaLeft"), { held: [], codes: combo.codes });
+  assert.deepEqual(releaseCode(combo, "MetaLeft", true).held, ["KeyZ"]);
+  assert.deepEqual(releaseCode({ ...combo, held: [...combo.held, "ShiftLeft"] }, "MetaLeft").held, ["ShiftLeft"]);
+});

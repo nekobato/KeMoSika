@@ -28,6 +28,7 @@ const props = defineProps<{
 const emit = defineEmits<{
   close: [];
   actions: [];
+  align: [];
   select: [request: LayerSelectionRequest];
   range: [ids: string[]];
   detail: [id?: string];
@@ -151,6 +152,7 @@ const move = (patch: Partial<Geometry>, save: boolean) => {
         <div class="dimensions"><span>選択範囲</span><strong>{{ bounds.width }} × {{ bounds.height }} px</strong></div>
         <GeometryFields :value="{ x: bounds.x, y: bounds.y }" @preview="move($event, false)" @change="move($event, true)" />
         <small>枠をドラッグすると{{ selected.length }}個とも移動します。</small>
+        <button class="studio-button framed" @click="emit('align')"><StudioIcon name="rowAlign" />整列と間隔</button>
         <button class="studio-button framed" @click="emit('actions')">選択した項目の操作</button>
       </div>
       <div v-else-if="hidden.includes(detail.id)" class="studio-group">

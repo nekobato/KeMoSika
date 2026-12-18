@@ -2,6 +2,7 @@
 /** 選択に対する操作と範囲選択の案内を一つの入口にまとめる。 */
 import { computed, ref } from "vue";
 import type { LayoutItemData } from "@shared/types";
+import { matchCode } from "@/utils/keyCodes";
 import { movementKeys } from "@/composables/edit/selection";
 import EditorDialog from "./EditorDialog.vue";
 import StudioIcon from "./StudioIcon.vue";
@@ -11,14 +12,15 @@ const props = defineProps<{ items: LayoutItemData[]; count: number; canPaste: bo
 const emit = defineEmits<{
   command: [name: "duplicate" | "copy" | "paste" | "delete"];
   range: [ids: string[]];
+  align: [];
   close: [];
 }>();
 const help = ref(!props.count);
 const wasd = computed(() => movementKeys(props.items));
 const pair = computed(() => {
-  const space = props.items.find(item => item.type === "key" && item.codeMap.includes("space"));
-  const mouse = props.items.find(item => item.type === "mouse");
-  return space && mouse ? [space.id, mouse.id] : [];
+  const space = props.items.filter(item => item.type === "key" && item.codeMap.length === 1 && matchCode(item.codeMap[0]) === "Space");
+  const mouse = props.items.filter(item => item.type === "mouse");
+  return space.length === 1 && mouse.length === 1 ? [space[0].id, mouse[0].id] : [];
 });
 
 /** 案内を選択メニューから開いた場合は元の階層へ戻す。 */
@@ -46,6 +48,7 @@ const back = () => {
       <button class="studio-button row" @click="emit('command', 'duplicate')"><StudioIcon name="clone" />複製<small>選択した項目だけ</small><StudioIcon name="right" /></button>
       <button class="studio-button row" @click="emit('command', 'copy')"><StudioIcon name="clone" />コピー<small>⌘ / Ctrl ＋ C</small><StudioIcon name="right" /></button>
       <button class="studio-button row" :disabled="!canPaste" @click="emit('command', 'paste')"><StudioIcon name="paste" />貼り付け<small>⌘ / Ctrl ＋ V</small><StudioIcon name="right" /></button>
+      <button v-if="count > 1" class="studio-button row" @click="emit('align')"><StudioIcon name="rowAlign" />整列と間隔<small>配置を調整</small><StudioIcon name="right" /></button>
       <button class="studio-button row" @click="help = true"><StudioIcon name="layers" />追加・範囲選択<small>一覧で選ぶ</small><StudioIcon name="right" /></button>
       <div class="studio-info">削除は「元に戻す」で取り消せます。</div>
     </div>
