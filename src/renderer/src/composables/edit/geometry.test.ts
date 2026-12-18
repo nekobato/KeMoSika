@@ -1,7 +1,7 @@
 /** キャンバス操作と数値欄で共通の境界条件を検証する。 */
 import assert from "node:assert/strict";
 import test from "node:test";
-import { fitLabel, position, readNumber, wrapRotation } from "./geometry.ts";
+import { fitLabel, position, readNumber, resizeFromHandle, wrapRotation } from "./geometry.ts";
 
 test("rotation continues in both directions across a full turn", () => {
   for (const [degrees, expected] of [[390, 30], [-390, -30], [-270, 90], [1080, 0], [-720, 0], [361.25, 1.25]]) {
@@ -37,4 +37,24 @@ test("key labels fit both axes without enlarging the configured font", () => {
   assert.equal(fitLabel(144, 72, 80, 20), 1);
   const tiny = fitLabel(1, 1, 80, 20);
   assert.ok(tiny > 0 && tiny * 80 <= 1);
+});
+
+test("C04: the opposite corner stays fixed for all eight handles, including a 47° rotation", () => {
+  for (const rotation of [0, 47, -85, 90, 180, 360]) {
+    for (const dx of [-1, 0, 1]) for (const dy of [-1, 0, 1]) {
+      if (!dx && !dy) continue;
+      const item = { x: 312, y: 72, width: 80, height: 80, rotation };
+      const resized = resizeFromHandle(item, [dx, dy], dx ? 109 : 80, dy ? 111 : 80);
+      /** 反対側の固定点を中心から独立に復元する。 */
+      const fixed = (box: Omit<typeof item, "rotation">) => {
+        const r = rotation * Math.PI / 180;
+        return [
+          box.x + box.width / 2 - dx * box.width / 2 * Math.cos(r) + dy * box.height / 2 * Math.sin(r),
+          box.y + box.height / 2 - dx * box.width / 2 * Math.sin(r) - dy * box.height / 2 * Math.cos(r)
+        ];
+      };
+      const origin = fixed(item);
+      assert.ok(fixed(resized).every((value, i) => Math.abs(origin[i] - value) < 0.001));
+    }
+  }
 });

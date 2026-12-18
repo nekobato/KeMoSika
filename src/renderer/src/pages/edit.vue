@@ -18,7 +18,7 @@ import Moveable, {
   OnRotate,
   OnRotateGroup,
 } from "vue3-moveable";
-import { coordinateLimit, position, wrapRotation } from "@/composables/edit/geometry";
+import { resizeFromHandle, coordinateLimit, position, wrapRotation } from "@/composables/edit/geometry";
 import KeyboardButton from "../components/KeyboardButton.vue";
 import ConfigLayout from "../components/layouts/ConfigLayout.vue";
 import LayerPanel from "../components/pages/edit/LayerPanel.vue";
@@ -52,6 +52,13 @@ import LayoutMenu from "@/components/pages/edit/LayoutMenu.vue";
 import WorkspaceZoom from "@/components/pages/edit/WorkspaceZoom.vue";
 import BackgroundTray from "@/components/pages/edit/BackgroundTray.vue";
 import PartsTray from "@/components/pages/edit/PartsTray.vue";
+import { useEditSelection } from "@/composables/edit/useEditSelection";
+import { useEditNotice } from "@/composables/edit/useEditNotice";
+import { geometryOf, itemName, selectionBounds, snapOrigin, type Geometry } from "@/composables/edit/selection";
+import StudioInspector from "@/components/pages/edit/StudioInspector.vue";
+import SelectionActions from "@/components/pages/edit/SelectionActions.vue";
+import EditorDialog from "@/components/pages/edit/EditorDialog.vue";
+import restoreIcon from "@/assets/editor/restore.svg?url";
 import { replaceKeyImage } from "@shared/keyAppearance";
 import { getLayerItemLabel, type LayerSelectionRequest } from "@/utils/layerOrder";
 
@@ -81,14 +88,12 @@ const done = () => {
 
 const { showSave, cancelLeave, retrySave, awaitSave } = useEditorExit();
 const { addKey, addMouse, place } = useEditLayout();
-const { updateItemByKey } = useEditItemByKey();
-const activeKeyIndexes = ref<number[]>([]);
+const { updateItemByKey, canPaste } = useEditItemByKey();
 const asideTab = ref<"layers" | "settings">("settings");
 const imageDetail = ref<KeyboardKeyImageState>();
 const properties = ref<HTMLElement>();
 const backButton = ref<HTMLButtonElement>();
 let appearanceScroll = 0;
-const hiddenItemIds = ref<string[]>([]);
 const imageSelectionTarget = ref<ImageSelectionTarget>();
 const previewRef = ref<HTMLDivElement>();
 const moveableRef = ref<Moveable>();
@@ -113,12 +118,38 @@ const layout = computed<LayoutData | undefined>(() =>
 );
 const items = computed(() => (layout.value ? layout.value.keys : []));
 const itemsCount = computed(() => (items.value ? items.value.length : 0));
-const selectedItemsCount = computed(() => activeKeyIndexes.value.length);
-const selectedItemIds = computed(() =>
-  activeKeyIndexes.value
-    .map((index) => items.value[index]?.id)
-    .filter((id): id is string => Boolean(id)),
-);
+const {
+  selectedItemIds, selectedItems, activeKeyIndexes, detail, detailId, hiddenItemIds, select, selectIds
+} = useEditSelection(items);
+const selectedItemsCount = computed(() => selectedItems.value.length);
+/** 回転済みの外接矩形と中央線から、表示中の要素だけをガイドにする。 */
+const guides = computed(() => {
+  const data = layout.value;
+  const vertical = new Set<number>();
+  const horizontal = new Set<number>();
+  if (modern && data && selectedItemIds.value.length) {
+    vertical.add(0).add(data.width / 2).add(data.width);
+    horizontal.add(0).add(data.height / 2).add(data.height);
+    const skip = new Set([...selectedItemIds.value, ...hiddenItemIds.value]);
+    for (const item of items.value) {
+      if (skip.has(item.id)) continue;
+      const rect = selectionBounds([item]);
+      vertical.add(rect.x).add(rect.x + rect.width).add(rect.x + rect.width / 2);
+      horizontal.add(rect.y).add(rect.y + rect.height).add(rect.y + rect.height / 2);
+    }
+  }
+  return { x: [...vertical], y: [...horizontal] };
+});
+
+const dragGuide = ref<{ x?: number; y?: number }>({});
+/** まだ Moveable の対象ではない最初の押下にも、同じスナップ距離を適用する。 */
+const snapFirstDrag = (item: LayoutItemData, x: number, y: number) => {
+  const rect = selectionBounds([{ ...item, x, y }]);
+  const snapped = snapOrigin(rect, guides.value, 4 / zoom.value);
+  dragGuide.value = snapped.lines;
+  return { x: position(x + snapped.dx), y: position(y + snapped.dy) };
+};
+
 const itemIdSelectors = computed(() =>
   activeKeyIndexes.value
     .map((index) => items.value?.[index])
@@ -289,6 +320,7 @@ const onCanvasPointerMove = (event: PointerEvent) => {
     state.hasMoved = true;
   }
 
+  if (!state.hasMoved) return;
   preview.scrollLeft = state.scrollLeft - deltaX;
   preview.scrollTop = state.scrollTop - deltaY;
 };
@@ -314,70 +346,83 @@ const updateSelectionFrame = () => {
   });
 };
 
-/** 復元直後に過去のインデックスで別の項目を選ばない。 */
+const actionsOpen = ref(false);
+const { notice, dismiss, notify, undoNotice } = useEditNotice(selectIds);
+
+/** 選択した項目をトレイ側のボタンからも追加・解除・復元できるようにする。 */
+const selectRange = (ids: string[]) => {
+  actionsOpen.value = false;
+  selectIds(ids);
+  updateSelectionFrame();
+};
+
+/** レイヤー欄と作業面で同じ倍率とスクロールを使う。 */
+const togglePanel = () => {
+  panel.value = !panel.value;
+  if (panel.value) collapsed.value = true;
+  updateSelectionFrame();
+};
+
+/** キーボードとメニューで同じ操作を実行する。 */
+const selectionCommand = (command: "duplicate" | "copy" | "paste" | "delete") => {
+  actionsOpen.value = false;
+  const previous = [...selectedItemIds.value];
+  if (!previous.length && command !== "paste") return;
+  /** 編集画面のクリップボードを共有し、対象がないときは何もしない。 */
+  const apply = (key: string) => updateItemByKey({
+    key, shiftKey: false, ctrlKey: key !== "Delete", metaKey: false,
+  }, activeKeyIndexes);
+  if (command === "copy" || command === "duplicate") apply("c");
+  if (command === "copy") {
+    notify(previous.length + "個をコピーしました", false);
+    return;
+  }
+  if (command !== "delete" && !canPaste.value) return;
+  const { shouldUpdateRect } = apply(command === "delete" ? "Delete" : "v");
+  if (!shouldUpdateRect) {
+    if (command !== "delete") notify("貼り付け先が座標の範囲外です。位置を変えてからコピーしてください。", false);
+    return;
+  }
+  updateSelectionFrame();
+  if (command === "delete") notify("選択した項目を削除しました", true, previous, true);
+  else notify(command === "paste" ? "貼り付けました" : "複製しました", true, previous);
+};
+
+/** 復元時は現在も存在する ID の選択だけを維持する。 */
 const restoreLayout = (redo: boolean) => {
-  if (redo ? store.redo() : store.undo()) clearSelection();
+  if (redo ? store.redo() : store.undo()) updateSelectionFrame();
 };
 
 /** 初回追加は表示中央、ドロップ時は指定点をレイアウト座標として使用する。 */
-const placePart = (type: "key" | "mouse", at?: { x: number; y: number }) => {
+const placePart = (type: "key" | "mouse", pointer?: PointerEvent) => {
   const bounds = previewRef.value?.getBoundingClientRect();
   const data = layout.value;
   if (!bounds || !data) return;
-  const center = at ?? pointAt(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2);
+  if (pointer && (pointer.clientX < bounds.left || pointer.clientX >= bounds.right ||
+    pointer.clientY < bounds.top || pointer.clientY >= bounds.bottom)) return;
+  const center = pointAt(pointer?.clientX ?? bounds.x + bounds.width / 2, pointer?.clientY ?? bounds.y + bounds.height / 2);
   if (!center) return;
+  // スクロール位置が整数に丸められたときも、中央クリックで端数を残さない。
+  if (!pointer) {
+    if (Math.abs(center.x - data.width / 2) * zoom.value < 1) center.x = data.width / 2;
+    if (Math.abs(center.y - data.height / 2) * zoom.value < 1) center.y = data.height / 2;
+  }
+  const previous = [...selectedItemIds.value];
   const id = place(type, {
     x: position(center.x - 24) + 24, y: position(center.y - 24) + 24
   });
-  if (id) onSelectLayerItem({ itemId: id, additive: false, range: false });
-};
-
-/** 認識できるパーツだけを受け付ける。 */
-const dropPart = (event: DragEvent) => {
-  if (!modern) return;
-  const kind = event.dataTransfer?.getData("application/x-kemosika-part");
-  if (kind === "key" || kind === "mouse") placePart(kind, pointAt(event.clientX, event.clientY));
+  if (id) {
+    onSelectLayerItem({ itemId: id, additive: false, range: false });
+    notify(type === "key" ? "キーを追加しました" : "マウスを追加しました", true, previous);
+  }
 };
 
 const isItemHidden = (itemId: string): boolean =>
   hiddenItemIds.value.includes(itemId);
 
-const onSelectLayerItem = ({
-  itemId,
-  additive,
-  range,
-}: LayerSelectionRequest): void => {
-  const itemIndex = items.value.findIndex((item) => item.id === itemId);
-  if (itemIndex < 0) return;
-
-  if (range && activeKeyIndexes.value.length > 0) {
-    const layerItems = [...items.value].reverse();
-    const anchorId = items.value[activeKeyIndexes.value[0]]?.id;
-    const anchorIndex = layerItems.findIndex((item) => item.id === anchorId);
-    const targetIndex = layerItems.findIndex((item) => item.id === itemId);
-
-    if (anchorIndex >= 0 && targetIndex >= 0) {
-      const start = Math.min(anchorIndex, targetIndex);
-      const end = Math.max(anchorIndex, targetIndex);
-      const rangeIds = new Set(
-        layerItems.slice(start, end + 1).map((item) => item.id),
-      );
-      activeKeyIndexes.value = items.value
-        .map((item, index) => (rangeIds.has(item.id) ? index : -1))
-        .filter((index) => index >= 0);
-      updateSelectionFrame();
-      return;
-    }
-  }
-
-  if (additive) {
-    activeKeyIndexes.value = activeKeyIndexes.value.includes(itemIndex)
-      ? activeKeyIndexes.value.filter((index) => index !== itemIndex)
-      : [...activeKeyIndexes.value, itemIndex].sort((a, b) => a - b);
-  } else {
-    activeKeyIndexes.value = [itemIndex];
-  }
-
+/** 一覧とキャンバスで同じ ID 集合を操作する。 */
+const onSelectLayerItem = (request: LayerSelectionRequest): void => {
+  select(request);
   updateSelectionFrame();
 };
 
@@ -388,15 +433,10 @@ const onToggleLayerVisibility = (itemId: string): void => {
   updateSelectionFrame();
 };
 
-const onReorderLayers = async (orderedItemIds: string[]): Promise<void> => {
-  if (!layout.value) return;
-
-  const selection = [...selectedItemIds.value];
-  await store.reorderItems(layout.value.id, orderedItemIds);
-  activeKeyIndexes.value = selection
-    .map((itemId) => items.value.findIndex((item) => item.id === itemId))
-    .filter((index) => index >= 0)
-    .sort((a, b) => a - b);
+/** 選択順とは独立した描画順だけを保存する。 */
+const onReorderLayers = (orderedItemIds: string[]): void => {
+  if (!layout.value || !store.reorderItems(layout.value.id, orderedItemIds)) return;
+  if (modern) notify("レイヤーの順序を変更しました", true, selectedItemIds.value);
   updateSelectionFrame();
 };
 
@@ -467,6 +507,7 @@ const onItemPress = (event: PointerEvent, target: HTMLElement): void => {
 
   const { x, y } = item;
   const listeners = new AbortController();
+  firstPress = listeners;
   const options = { signal: listeners.signal };
   /** 基準点はドラッグ開始時に固定し、短い操作でも終点を反映する。 */
   const move = (pointer: PointerEvent): void => {
@@ -474,20 +515,24 @@ const onItemPress = (event: PointerEvent, target: HTMLElement): void => {
     const dx = pointer.clientX - event.clientX;
     const dy = pointer.clientY - event.clientY;
     if (!geometryChanged && Math.hypot(dx, dy) < panThreshold) return;
-    previewTransform(target, { x: position(x + dx / zoom.value), y: position(y + dy / zoom.value) });
+    previewTransform(target, snapFirstDrag(item, x + dx / zoom.value, y + dy / zoom.value));
     updateSelectionFrame();
   };
   /** ポインターを放した時点で1回だけ保存する。 */
   const end = (pointer: PointerEvent): void => {
     if (pointer.pointerId !== event.pointerId) return;
     listeners.abort();
-    if (pointer.type === "pointerup") move(pointer);
-    finishTransform();
+    firstPress = undefined;
+    if (pointer.type === "pointerup") {
+      move(pointer);
+      finishTransform();
+    } else cancelTransform();
   };
   target.setPointerCapture(event.pointerId);
   target.addEventListener("pointermove", move, options);
   target.addEventListener("pointerup", end, options);
   target.addEventListener("lostpointercapture", end, options);
+  target.addEventListener("pointercancel", end, options);
 };
 
 /** 複数選択枠をクリックした場合だけ、直下の要素に選択を絞る。 */
@@ -499,8 +544,25 @@ const onClickGroup = (event: OnClickGroup): void => {
   asideTab.value = "settings";
 };
 
-type Geometry = Pick<LayoutItemData, "x" | "y" | "width" | "height" | "rotation">;
+const startingGeometry = new Map<string, Geometry>();
+let firstPress: AbortController | undefined;
 let geometryChanged = false;
+
+/** 途中のプレビューだけを破棄し、ドラッグより前の履歴を残す。 */
+const cancelTransform = (): void => {
+  firstPress?.abort();
+  firstPress = undefined;
+  dragGuide.value = {};
+  if (!geometryChanged) return;
+  geometryChanged = false;
+  for (const item of items.value) {
+    const before = startingGeometry.get(item.id);
+    if (before) Object.assign(item, before);
+  }
+  startingGeometry.clear();
+  moveableRef.value?.stopDrag();
+  updateSelectionFrame();
+};
 
 /** 操作中は表示だけを更新する。クリックのみの場合は履歴を作らない。 */
 const previewTransform = (target: Element, patch: Partial<Geometry>): void => {
@@ -510,6 +572,7 @@ const previewTransform = (target: Element, patch: Partial<Geometry>): void => {
   for (const key of Object.keys(patch) as (keyof Geometry)[]) {
     const value = patch[key];
     if (value !== undefined && Number.isFinite(value) && item[key] !== value) {
+      if (!startingGeometry.has(item.id)) startingGeometry.set(item.id, geometryOf(item));
       item[key] = value;
       geometryChanged = true;
     }
@@ -518,6 +581,8 @@ const previewTransform = (target: Element, patch: Partial<Geometry>): void => {
 
 /** 単体でも複数でも操作終了時に1回だけ保存する。 */
 const finishTransform = (): void => {
+  dragGuide.value = {};
+  startingGeometry.clear();
   if (!geometryChanged || !layout.value) return;
   geometryChanged = false;
   void store.commitEdits(layout.value.id);
@@ -544,15 +609,20 @@ const limitGroupResize = (event: OnResizeGroupStart): void => event.events.forEa
 
 /** 左端・上端・回転後のリサイズに伴う位置補正も反映する。 */
 const onResize = (event: OnResize): void => {
-  previewTransform(event.target, {
-    ...dragPosition(event.drag),
-    width: Math.max(1, position(event.width)),
-    height: Math.max(1, position(event.height)),
-  });
+  const initial = startingGeometry.get(event.target.id) ?? items.value.find(item => item.id === event.target.id);
+  if (initial) previewTransform(event.target, resizeFromHandle(initial, event.direction, event.width, event.height));
 };
 
-/** 複数要素をそれぞれの比率でリサイズする。 */
-const onResizeGroup = (event: OnResizeGroup): void => event.events.forEach(onResize);
+/** グループの固定点は個別の角とは異なるため、選択枠基準の位置と寸法を反映する。 */
+const onResizeGroup = (event: OnResizeGroup): void => {
+  for (const child of event.events) {
+    previewTransform(child.target, {
+      ...dragPosition(child.drag),
+      width: Math.max(1, position(child.width)),
+      height: Math.max(1, position(child.height)),
+    });
+  }
+};
 
 /** 回転の向きを保持しながら角度を正規化する。 */
 const onRotate = (event: OnRotate): void => {
@@ -605,8 +675,16 @@ const onDeleteLayout = async () => {
 
 /** 編集で扱うキーだけを引き受け、ウィンドウの終了や Tab 移動を妨げない。 */
 const onKeyDown = (e: KeyboardEvent) => {
-  if (showSave.value || showImageDialog.value || menu.value || document.querySelector(".editor-dialog") ||
-      isShortcutControlTarget(e.target)) return;
+  if (showSave.value || showImageDialog.value || menu.value || actionsOpen.value ||
+    document.querySelector(".editor-dialog, .el-popper:not([aria-hidden='true']) [role='listbox']")) return;
+  if (isShortcutControlTarget(e.target) && !(modern && e.target instanceof HTMLElement &&
+    e.target.closest("button") && !e.target.closest(".el-input, .el-popper"))) return;
+  if (e.key === "Escape") {
+    if (geometryChanged || firstPress) cancelTransform();
+    else clearSelection();
+    return;
+  }
+  if (geometryChanged || firstPress) return;
 
   if (e.isComposing || e.altKey) return;
   const shortcut = e.metaKey || e.ctrlKey;
@@ -614,6 +692,11 @@ const onKeyDown = (e: KeyboardEvent) => {
     ? !["c", "v", "z"].includes(e.key.toLowerCase())
     : !["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Backspace", "Delete"].includes(e.key)) return;
   e.preventDefault();
+  if (modern) {
+    if (e.key === "Delete" || e.key === "Backspace") return selectionCommand("delete");
+    if (shortcut && !e.shiftKey && e.key.toLowerCase() === "c") return selectionCommand("copy");
+    if (shortcut && !e.shiftKey && e.key.toLowerCase() === "v") return selectionCommand("paste");
+  }
   const { shouldUpdateRect } = updateItemByKey(
     {
       key: e.key,
@@ -769,11 +852,7 @@ const uploadImage: UploadRequestHandler = async ({ file }) => {
   }
 };
 
-watch(itemsCount, async () => {
-  const itemIds = new Set(items.value.map((item) => item.id));
-  hiddenItemIds.value = hiddenItemIds.value.filter((id) => itemIds.has(id));
-  updateSelectionFrame();
-});
+watch([itemsCount, selectedItemIds, () => store.revision], updateSelectionFrame);
 
 watch(
   () => layout.value?.id,
@@ -784,6 +863,8 @@ watch(
 
 onMounted(async () => {
   document.addEventListener("keydown", onKeyDown);
+  window.addEventListener("blur", cancelTransform);
+  window.addEventListener("pointercancel", cancelTransform, true);
 
   if (!store.beginEdit(String(route.params.layoutId))) {
     await router.replace({ name: "Index" });
@@ -796,6 +877,9 @@ onMounted(async () => {
 
 onUnmounted(() => {
   document.removeEventListener("keydown", onKeyDown);
+  window.removeEventListener("blur", cancelTransform);
+  window.removeEventListener("pointercancel", cancelTransform, true);
+  firstPress?.abort();
   stopCanvasPan();
 });
 </script>
@@ -810,6 +894,9 @@ onUnmounted(() => {
         <button class="studio-button compact" title="やり直す" aria-label="やり直す" :disabled="!store.canRedo"
           @click="restoreLayout(true)"><StudioIcon name="redo" /></button>
         <span class="bar-divider" />
+        <button class="studio-button" :aria-pressed="panel" @click="togglePanel">
+          <StudioIcon :name="panel ? 'selectedLayers' : 'layers'" />レイヤー
+        </button>
         <button class="studio-button primary done" @click="done">完了</button>
       </StudioBar>
       <Header v-else>
@@ -829,7 +916,6 @@ onUnmounted(() => {
           ref="previewRef"
           v-if="layout"
           @pointerdown.capture="onCanvasPointerDown"
-          @dragover.prevent @drop.prevent="dropPart"
         >
           <div class="editor-canvas" :style="canvasStyle">
             <span v-if="modern" class="dimensions" :style="{ left: layoutPlacementStyle.left, top: 'calc(' + layoutPlacementStyle.top + ' - 32px)' }">
@@ -857,6 +943,8 @@ onUnmounted(() => {
                   :data="item"
                 />
               </template>
+              <i v-if="dragGuide.x !== undefined" class="guide vertical" :style="{ left: dragGuide.x + 'px' }" />
+              <i v-if="dragGuide.y !== undefined" class="guide horizontal" :style="{ top: dragGuide.y + 'px' }" />
               <Moveable
                 ref="moveableRef"
                 :target="itemIdSelectors"
@@ -867,6 +955,10 @@ onUnmounted(() => {
                 :rotatable="true"
                 :roundable="false"
                 :snappable="true"
+                :zoom="Math.min(4, 1 / zoom)"
+                :vertical-guidelines="guides.x" :horizontal-guidelines="guides.y"
+                :snap-threshold="4 / zoom"
+                :snap-directions="{ top: true, bottom: true, left: true, right: true, center: true, middle: true }"
                 :origin="false"
                 :stop-propagation="true"
                 :throttle-rotate="1"
@@ -894,6 +986,23 @@ onUnmounted(() => {
           <b>最初のキーを置きましょう</b>
           <span>下のパーツから選ぶか、キャンバスにドラッグしてください。</span>
           <button class="studio-button framed" @click="placePart('key')">キーを置く</button>
+        </div>
+        <div v-if="modern && layout?.keys.length" class="selection-tools">
+          <button v-if="!selectedItemsCount" class="studio-button" @click="actionsOpen = true">
+            <StudioIcon name="multiple" />複数選択
+          </button>
+          <template v-else>
+            <strong>{{ selectedItemsCount > 1 ? selectedItemsCount + '個選択中' : itemName(selectedItems[0]) }}</strong>
+            <button v-if="!panel" class="studio-button" @click="togglePanel">プロパティ</button>
+            <button v-if="!panel && selectedItemsCount > 1" class="studio-button" @click="selectionCommand('duplicate')">複製</button>
+            <button class="studio-button compact" aria-label="選択した項目" title="選択した項目" @click="actionsOpen = true"><StudioIcon name="more" /></button>
+            <button class="studio-button compact" aria-label="選択を解除" title="選択を解除" @click="clearSelection"><StudioIcon name="close" /></button>
+          </template>
+        </div>
+        <div v-if="modern && notice && !notice.removed" class="edit-notice" role="status">
+          <span>{{ notice.text }}</span>
+          <button v-if="notice.revision !== undefined" class="studio-button" @click="undoNotice">取り消す</button>
+          <button class="studio-button compact" aria-label="通知を閉じる" @click="dismiss"><StudioIcon name="close" /></button>
         </div>
         <WorkspaceZoom v-if="modern" :percent="percent" @step="stepZoom" @resize="resize" />
       </main>
@@ -928,6 +1037,13 @@ onUnmounted(() => {
           </ElButton>
         </ElButtonGroup>
       </FloatActions>
+    </template>
+    <template #panel>
+      <StudioInspector v-if="layout" :layout="layout" :selected="selectedItems" :hidden="hiddenItemIds" :detail="detail"
+        @close="togglePanel" @actions="actionsOpen = true" @settings="menu = 'settings'"
+        @select="onSelectLayerItem" @range="selectRange" @detail="detailId = $event"
+        @toggle="onToggleLayerVisibility" @reorder="onReorderLayers" @refresh="updateSelectionFrame"
+        @background="showTab('background')" />
     </template>
     <template #tray>
       <div class="tray-tabs">
@@ -1025,6 +1141,18 @@ onUnmounted(() => {
       </ElDialog>
     </template>
   </component>
+  <SelectionActions v-if="actionsOpen" :items="items" :count="selectedItemsCount" :can-paste="canPaste"
+    @close="actionsOpen = false" @command="selectionCommand" @range="selectRange" />
+  <EditorDialog v-if="notice?.removed" :title="notice.text" :icon="restoreIcon" @cancel="dismiss">
+    <div class="studio-group">
+      <strong>{{ notice.ids?.length }}個を削除しました</strong>
+      <div class="studio-info">レイアウトと、ライブラリの画像は残っています。<br />直前の操作は「元に戻す」で取り消せます。</div>
+    </div>
+    <template #footer>
+      <ElButton @click="undoNotice"><StudioIcon name="noticeUndo" />元に戻す</ElButton>
+      <ElButton type="primary" @click="dismiss">編集を続ける</ElButton>
+    </template>
+  </EditorDialog>
   <LayoutMenu v-if="menu && layout" :layout="layout" :start="menu" :await-save="awaitSave"
     @close="menu = undefined" @background="showTab('background')" @home="done" @save="menu = undefined; showSave = true" />
   <SaveDialog v-if="showSave" :name="layout?.name" :failed="store.saveStatus === 'failed'"
@@ -1032,6 +1160,23 @@ onUnmounted(() => {
 </template>
 
 <style scoped lang="scss">
+.guide { position: absolute; display: block; pointer-events: none; background: var(--accent); z-index: 5; }
+.guide.vertical { top: 0; height: 100%; width: 1px; }
+.guide.horizontal { left: 0; width: 100%; height: 1px; }
+.selection-tools, .edit-notice {
+  position: absolute; display: flex; align-items: center; z-index: 2; background: white;
+  box-shadow: 0 2px 12px #19316d12, 0 0 0 1px var(--line); border-radius: 8px;
+  button { color: var(--accent); font-size: 14px; }
+}
+.selection-tools {
+  bottom: 20px; left: 20px; max-width: calc(100% - 248px);
+  strong { margin-left: 16px; padding-right: 8px; text-overflow: ellipsis; overflow: hidden; white-space: nowrap; }
+}
+.edit-notice {
+  top: 12px; left: 50%; transform: translateX(-50%); z-index: 4;
+  font-size: 14px; padding-left: 16px; white-space: nowrap; max-width: calc(100% - 32px);
+  span { overflow: hidden; text-overflow: ellipsis; }
+}
 .studio .edit-main {
   --kmsk-accent: #2856d5;
   .preview {

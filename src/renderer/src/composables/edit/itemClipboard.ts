@@ -72,6 +72,11 @@ export const createItemClipboard = ({
     pasteCount += 1;
     const positionOffset = pasteOffset * pasteCount;
 
+    // 相対位置を壊す座標の切り詰めや、保存できない貼り付けを避ける。
+    if (copiedItems.some(item => item.x + positionOffset > 4096 || item.y + positionOffset > 4096)) {
+      pasteCount--;
+      return [];
+    }
     return copiedItems.map((item) => ({
       ...cloneLayoutItem(item),
       id: createId(item.type),
