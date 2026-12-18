@@ -1,5 +1,6 @@
 import {
   EventType,
+  UiohookKey,
   WheelDirection,
   type UiohookKeyboardEvent,
   type UiohookMouseEvent,
@@ -13,6 +14,44 @@ type UiohookInputEvent =
   | UiohookKeyboardEvent
   | UiohookMouseEvent
   | UiohookWheelEvent;
+
+const modifierPairs = [
+  [UiohookKey.Shift, UiohookKey.ShiftRight],
+  [UiohookKey.Meta, UiohookKey.MetaRight],
+  [UiohookKey.Ctrl, UiohookKey.CtrlRight],
+  [UiohookKey.Alt, UiohookKey.AltRight]
+] as const;
+
+/**
+ * macOS 版 libuiohook は左右共通のフラグで押下を判定する。
+ * 両側が押されているときに届く同じ側の再押下は、その側の解放に直す。
+ */
+export const createMacModifierNormalizer = () => {
+  const held = new Set<number>();
+
+  /** 他のキーや、片側だけの重複入力には干渉しない。 */
+  const normalize = (event: VisualizerInputEvent): VisualizerInputEvent => {
+    if (event.kind !== "key") return event;
+    const { keycode } = event;
+    const pair = modifierPairs.find(
+      ([left, right]) => keycode === left || keycode === right
+    );
+    if (!pair) return event;
+
+    const [left, right] = pair;
+    if (event.action === "released" || (held.has(left) && held.has(right))) {
+      held.delete(keycode);
+      return { ...event, action: "released" };
+    }
+    held.add(keycode);
+    return event;
+  };
+
+  /** 入力フックの再開時に前回の押下を持ち越さない。 */
+  const reset = (): void => held.clear();
+
+  return { normalize, reset };
+};
 
 const getScrollDirection = (
   event: UiohookWheelEvent

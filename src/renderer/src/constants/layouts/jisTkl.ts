@@ -100,7 +100,7 @@ const aRow = createRow(prefix, 206, 20, [
 ]);
 
 const zRow = createRow(prefix, 268, 20, [
-  key("shift-left", "Shift", ["shift"], 96),
+  key("shift-left", "Shift", ["ShiftLeft"], 96),
   key("backslash", "\\", ["\\"]),
   key("z", "Z", ["Z"]),
   key("x", "X", ["X"]),
@@ -113,7 +113,7 @@ const zRow = createRow(prefix, 268, 20, [
   key("period", ".", ["."]),
   key("slash", "/", ["/"]),
   key("ro", "ろ", ["/"]),
-  key("shift-right", "Shift", ["shift"], 112)
+  key("shift-right", "Shift", ["ShiftRight"], 112)
 ]);
 
 const arrowUpRow = createRow(prefix, 300, 1060, [
@@ -121,16 +121,16 @@ const arrowUpRow = createRow(prefix, 300, 1060, [
 ], 44);
 
 const bottomRow = createRow(prefix, 330, 20, [
-  key("ctrl-left", "Ctrl", ["control"], 70),
-  key("meta-left", "Meta", ["meta"], 70),
-  key("alt-left", "Alt", ["alt"], 70),
+  key("ctrl-left", "Ctrl", ["ControlLeft"], 70),
+  key("meta-left", "Meta", ["MetaLeft"], 70),
+  key("alt-left", "Alt", ["AltLeft"], 70),
   key("muhenkan", "無変換", ["nonconvert"], 76),
   key("space", "Space", ["Space"], 220),
   key("henkan", "変換", ["convert"], 76),
   key("kana", "かな", ["kana"], 70),
-  key("alt-right", "Alt", ["alt"], 70),
-  key("meta-right", "Meta", ["meta"], 70),
-  key("ctrl-right", "Ctrl", ["control"], 70)
+  key("alt-right", "Alt", ["AltRight"], 70),
+  key("meta-right", "Meta", ["MetaRight"], 70),
+  key("ctrl-right", "Ctrl", ["ControlRight"], 70)
 ]);
 
 const arrowBottomRow = createRow(prefix, 348, 1004, [

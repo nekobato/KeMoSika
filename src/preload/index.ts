@@ -32,10 +32,11 @@ const invoke = async <T>(event: string, payload?: unknown): Promise<T> => {
 /**
  * Registers an IPC listener without exposing the raw IpcRendererEvent.
  */
-const onPayload = <T>(event: string, callback: (payload: T) => void): void => {
-  ipcRenderer.on(event, (_: IpcRendererEvent, payload: T) => {
-    callback(payload);
-  });
+const onPayload = <T>(event: string, callback: (payload: T) => void): (() => void) => {
+  /** この画面で登録した購読だけを解除できるようにする。 */
+  const listener = (_: IpcRendererEvent, payload: T) => callback(payload);
+  ipcRenderer.on(event, listener);
+  return () => ipcRenderer.removeListener(event, listener);
 };
 
 contextBridge.exposeInMainWorld("kemosikaApi", {

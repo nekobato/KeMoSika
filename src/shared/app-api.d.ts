@@ -144,9 +144,9 @@ export type AppApi = {
   getKeyboardLockState: () => Promise<KeyboardLockState>;
   startVisualizer: (options: VisualizerStartOptions) => Promise<InputStartResult>;
   closeVisualizer: () => Promise<boolean>;
-  onInput: (listener: InputEventListener) => void;
-  onKeyboardLockState: (listener: KeyboardLockStateListener) => void;
-  onVisualizerStart: (listener: VisualizerStartListener) => void;
-  onVisualizerClose: (listener: VoidEventListener) => void;
+  onInput: (listener: InputEventListener) => () => void;
+  onKeyboardLockState: (listener: KeyboardLockStateListener) => () => void;
+  onVisualizerStart: (listener: VisualizerStartListener) => () => void;
+  onVisualizerClose: (listener: VoidEventListener) => () => void;
   resetPreviewData?: () => Promise<ConfigData>;
 };

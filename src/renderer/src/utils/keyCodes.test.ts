@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { UiohookKey } from "uiohook-napi";
 import { keyboardCodeToInputCode, keyCodeMap } from "./keyCodes.ts";
 
 test("normalizes DOM keyboard codes to visualizer input codes", () => {
@@ -7,16 +8,31 @@ test("normalizes DOM keyboard codes to visualizer input codes", () => {
     [
       "KeyA",
       "Digit1",
-      "ControlLeft",
-      "ControlRight",
-      "MetaLeft",
       "ArrowUp",
       "NumpadAdd",
       "NumpadEnter",
       "F19",
     ].map(keyboardCodeToInputCode),
-    ["A", "1", "control", "control", "meta", "up", "numpad+", "numpadenter", "f19"],
+    ["A", "1", "up", "numpad+", "numpadenter", "f19"],
   );
+});
+
+test("records the same physical modifier side as the native input hook", () => {
+  const modifiers = [
+    ["ShiftLeft", UiohookKey.Shift],
+    ["ShiftRight", UiohookKey.ShiftRight],
+    ["MetaLeft", UiohookKey.Meta],
+    ["MetaRight", UiohookKey.MetaRight],
+    ["ControlLeft", UiohookKey.Ctrl],
+    ["ControlRight", UiohookKey.CtrlRight],
+    ["AltLeft", UiohookKey.Alt],
+    ["AltRight", UiohookKey.AltRight],
+  ] as const;
+
+  for (const [code, keycode] of modifiers) {
+    assert.equal(keyboardCodeToInputCode(code), code);
+    assert.equal(keyCodeMap[keycode], code);
+  }
 });
 
 test("returns an empty code for unsupported DOM keys", () => {
@@ -35,8 +51,8 @@ test("maps Caps, Num, and Scroll Lock consistently", () => {
 });
 
 test("maps extended uiohook codes without colliding with function keys", () => {
-  assert.equal(keyCodeMap[3613], "control");
-  assert.equal(keyCodeMap[3675], "meta");
+  assert.equal(keyCodeMap[3613], "ControlRight");
+  assert.equal(keyCodeMap[3675], "MetaLeft");
   assert.equal(keyCodeMap[57416], "up");
   assert.equal(keyCodeMap[102], "f19");
 });

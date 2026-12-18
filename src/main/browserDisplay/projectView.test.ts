@@ -97,3 +97,22 @@ test("mouse updates expose only visible buttons, scroll directions and motion po
   await delay(125);
   assert.equal(frames.length, count);
 });
+
+test("a browser frame keeps the common Shift and label after one side is released", () => {
+  const layout = layoutFixture();
+  const key = layout.keys[1];
+  assert.ok(key.type === "key" && key.text);
+  key.text.shift = { isEnabled: true, character: "w", changeOnCapsLock: true };
+  layout.keys = ["ShiftLeft", "ShiftRight", "shift"].map(code => ({ ...key, id: code, codeMap: [code] }));
+  const frames: DisplayFrame[] = [];
+  const stream = createProjector(layout, new Set(), locks, frame => frames.push(frame));
+  for (const keycode of [42, 54]) stream.input({ kind: "key", action: "pressed", keycode });
+  for (const keycode of [42, 54]) stream.input({ kind: "key", action: "released", keycode });
+  assert.deepEqual(frames.slice(-4), [
+    { lit: [0, 2], shifted: [0, 1, 2] },
+    { lit: [0, 1, 2], shifted: [0, 1, 2] },
+    { lit: [1, 2], shifted: [0, 1, 2] },
+    { lit: [], shifted: [] }
+  ]);
+  stream.dispose();
+});

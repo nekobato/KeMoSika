@@ -27,7 +27,7 @@ test("K02 / K04 / C05: the label and position can change without rebinding Space
   space.y += 8;
   space.text.normalCharacter = "回避";
   assert.equal(space.y, 172);
-  assert.equal(isKeyboardKeyActive(space.codeMap, ["space"]), true);
+  assert.equal(isKeyboardKeyActive(space.codeMap, ["Space"]), true);
   assert.equal(isKeyboardKeyActive(space.codeMap, ["回避"]), false);
   assert.equal(gameLayout().keys[5].y, 164);
 });

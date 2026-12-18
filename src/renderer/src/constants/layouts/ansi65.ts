@@ -59,7 +59,7 @@ const aRow = createRow(prefix, 144, 20, [
 ]);
 
 const zRow = createRow(prefix, 206, 20, [
-  key("shift-left", "Shift", ["shift"], 120),
+  key("shift-left", "Shift", ["ShiftLeft"], 120),
   key("z", "Z", ["Z"]),
   key("x", "X", ["X"]),
   key("c", "C", ["C"]),
@@ -70,19 +70,19 @@ const zRow = createRow(prefix, 206, 20, [
   key("comma", ",", [","]),
   key("period", ".", ["."]),
   key("slash", "/", ["/"]),
-  key("shift-right", "Shift", ["shift"], 120),
+  key("shift-right", "Shift", ["ShiftRight"], 120),
   key("arrow-up", "↑", ["up"]),
   key("end", "End", ["end"])
 ]);
 
 const bottomRow = createRow(prefix, 268, 20, [
-  key("ctrl-left", "Ctrl", ["control"], 64),
-  key("meta-left", "Meta", ["meta"], 64),
-  key("alt-left", "Alt", ["alt"], 64),
+  key("ctrl-left", "Ctrl", ["ControlLeft"], 64),
+  key("meta-left", "Meta", ["MetaLeft"], 64),
+  key("alt-left", "Alt", ["AltLeft"], 64),
   key("space", "Space", ["Space"], 300),
-  key("alt-right", "Alt", ["alt"], 64),
+  key("alt-right", "Alt", ["AltRight"], 64),
   key("fn", "Fn", [], 64),
-  key("ctrl-right", "Ctrl", ["control"], 64),
+  key("ctrl-right", "Ctrl", ["ControlRight"], 64),
   key("arrow-left", "←", ["left"]),
   key("arrow-down", "↓", ["down"]),
   key("arrow-right", "→", ["right"])

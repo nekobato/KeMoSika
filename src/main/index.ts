@@ -55,7 +55,10 @@ import {
   readKeyboardLockState
 } from "./keyboard-lock-state";
 import { createMouseButtonNormalizer } from "./mouse-button-normalizer";
-import { normalizeVisualizerInput } from "./input-normalizer";
+import {
+  createMacModifierNormalizer,
+  normalizeVisualizerInput
+} from "./input-normalizer";
 import { createInputLifecycle } from "./inputLifecycle";
 import { createBrowserDisplay } from "./browserDisplay/controller";
 import { DEFAULT_KEY_IMAGE_RECORDS } from "../shared/imageAssets.ts";
@@ -78,7 +81,15 @@ const keyboardLockStateTracker = createKeyboardLockStateTracker({
 const mouseButtonNormalizer = createMouseButtonNormalizer({
   repairRepeatedOtherButtonPresses: process.platform === "darwin"
 });
+const macModifiers =
+  process.platform === "darwin" ? createMacModifierNormalizer() : undefined;
 let hasLoggedMouseButtonRepair = false;
+
+/** 入力フックの開始・終了ごとに押下状態をリセットする。 */
+const resetInputNormalizers = (): void => {
+  mouseButtonNormalizer.reset();
+  macModifiers?.reset();
+};
 
 const sendKeyboardLockState = (state: KeyboardLockState): void => {
   visualizerWindow?.webContents.send("keyboard-lock-state", state);
@@ -126,10 +137,13 @@ uIOhook.on("input", (event) => {
 
   const visualizerInput = normalizeVisualizerInput(normalization.event);
   if (visualizerInput) {
+    const input = macModifiers
+      ? macModifiers.normalize(visualizerInput)
+      : visualizerInput;
     if (inputLifecycle.has("visualizer") || inputLifecycle.has("manual")) {
-      visualizerWindow?.webContents.send("input", visualizerInput);
+      visualizerWindow?.webContents.send("input", input);
     }
-    browserDisplay.input(visualizerInput);
+    browserDisplay.input(input);
   }
 });
 
@@ -264,13 +278,13 @@ function setMenu() {
 const inputLifecycle = createInputLifecycle({
   permitted: () => ensureAccessibilityPermission(false),
   prepare: async () => {
-    mouseButtonNormalizer.reset();
+    resetInputNormalizers();
     await synchronizeKeyboardLockState();
   },
   start: () => uIOhook.start(),
   stop: () => {
     uIOhook.stop();
-    mouseButtonNormalizer.reset();
+    resetInputNormalizers();
   }
 });
 
