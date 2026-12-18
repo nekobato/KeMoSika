@@ -35,6 +35,7 @@ const emit = defineEmits<{
   reorder: [ids: string[]];
   settings: [];
   background: [];
+  styles: [];
   refresh: [];
   label: [draft?: KeyboardKeyData];
   image: [slot: ItemSlot];
@@ -143,6 +144,9 @@ const move = (patch: Partial<Geometry>, save: boolean) => {
         <small>目のボタンは編集画面だけに反映されます。</small>
       </div>
       <div v-else-if="!detail" class="studio-group">
+        <button v-if="selected.some(row => row.type === 'key')" class="studio-button framed" @click="emit('styles')">
+          <StudioIcon name="palette" />スタイルを変更
+        </button>
         <TextColor v-if="lettering.length" :targets="lettering" @change="changeColor" />
         <div class="dimensions"><span>選択範囲</span><strong>{{ bounds.width }} × {{ bounds.height }} px</strong></div>
         <GeometryFields :value="{ x: bounds.x, y: bounds.y }" @preview="move($event, false)" @change="move($event, true)" />
@@ -163,6 +167,9 @@ const move = (patch: Partial<Geometry>, save: boolean) => {
             <GeometryFields :value="{ x: detail.x, y: detail.y }" @preview="move($event, false)" @change="move($event, true)" />
             <button class="studio-button size" @click="keyTab = '配置'">サイズ<small>{{ detail.width }} × {{ detail.height }} px</small><StudioIcon name="right" /></button>
           </KeyBinding>
+          <button v-if="keyTab === '外観'" class="studio-button framed" @click="emit('styles')">
+            <StudioIcon name="palette" />スタイルを変更
+          </button>
           <KeySkin v-if="keyTab === '外観'" :item="detail" @change="changeItem" @image="emit('image', $event)" />
           <KeyLettering v-if="keyTab === '文字'" :item="detail" @change="changeItem" @preview="Object.assign(detail, $event)" />
           <div v-show="keyTab === '配置'">

@@ -59,6 +59,10 @@ import { withImage } from "@/composables/edit/imageRequest";
 import BackgroundTray from "@/components/pages/edit/BackgroundTray.vue";
 import PartsTray from "@/components/pages/edit/PartsTray.vue";
 import { useEditSelection } from "@/composables/edit/useEditSelection";
+import { useStyleTrial } from "@/composables/edit/useStyleTrial";
+import StyleShelf from "@/components/pages/edit/StyleShelf.vue";
+import StyleRangeDialog from "@/components/pages/edit/StyleRangeDialog.vue";
+import StyleTrialNotice from "@/components/pages/edit/StyleTrialNotice.vue";
 import { useEditNotice } from "@/composables/edit/useEditNotice";
 import { geometryOf, itemName, selectionBounds, snapOrigin, type Geometry } from "@/composables/edit/selection";
 import StudioInspector from "@/components/pages/edit/StudioInspector.vue";
@@ -73,19 +77,15 @@ const store = useStore();
 const modern = route.name === "Studio";
 const menu = ref<"menu" | "settings" | "shortcuts">();
 const panel = ref(false);
-const tray = ref<"parts" | "images" | "background">("parts");
+type TrayTab = "parts" | "styles" | "images" | "background";
+const tray = ref<TrayTab>("parts");
 const collapsed = ref(false);
 const tabs = [
   { id: "parts", title: "パーツ", icon: "inactivePieces", active: "pieces" },
+  { id: "styles", title: "スタイル", icon: "palette", active: "activePalette" },
   { id: "images", title: "画像", icon: "picture", active: "activePicture" },
   { id: "background", title: "背景", icon: "background", active: "activeBackground" }
 ] as const;
-
-/** 必要な設定を開いたときだけトレイを展開する。 */
-const showTab = (tab: typeof tray.value) => {
-  tray.value = tab;
-  collapsed.value = false;
-};
 
 /** 保存が終わった編集対象をホームでも選択しておく。 */
 const done = () => {
@@ -93,7 +93,7 @@ const done = () => {
   void router.push({ name: "Index", query: { layoutId: store.activeLayout?.id } });
 };
 
-const { showSave, cancelLeave, retrySave, awaitSave } = useEditorExit();
+const { showSave, cancelLeave, retrySave, awaitSave } = useEditorExit(() => beforeTrialLeave());
 const { addKey, addMouse, place } = useEditLayout();
 const { updateItemByKey, canPaste } = useEditItemByKey();
 const asideTab = ref<"layers" | "settings">("settings");
@@ -159,7 +159,7 @@ const snapFirstDrag = (item: LayoutItemData, x: number, y: number) => {
 };
 
 const itemIdSelectors = computed(() =>
-  activeKeyIndexes.value
+  trial.value ? [] : activeKeyIndexes.value
     .map((index) => items.value?.[index])
     .filter(
       (item): item is LayoutItemData =>
@@ -288,6 +288,12 @@ const stopCanvasPan = (event?: PointerEvent) => {
 const onCanvasPointerDown = (event: PointerEvent) => {
   const preview = previewRef.value;
   if (!preview || event.button !== 0 || !event.isPrimary) return;
+  if (trial.value) {
+    event.preventDefault();
+    event.stopPropagation();
+    void beforeTrialLeave();
+    return;
+  }
   const target = event.target instanceof Element ? event.target.closest<HTMLElement>(".configurable") : null;
   if (document.activeElement instanceof HTMLInputElement) document.activeElement.blur();
   if (target) {
@@ -358,6 +364,49 @@ const actionsOpen = ref(false);
 const { library, request, context: imageContext, button: sampleButton, open: openLibrary, choose: chooseAsset, close: closeLibrary } =
   useStudioImages(layout, detail);
 const { notice, dismiss, notify, undoNotice } = useEditNotice(selectIds);
+const rangeOpen = ref(false);
+const hasKeys = computed(() => items.value.some(item => item.type === "key"));
+let previousTray: { tab: TrayTab; collapsed: boolean };
+const {
+  scope: trial, ids: trialIds, label: trialLabel, candidate, pressed: showPressed, warning: trialWarning,
+  valid: trialValid, trialItems, start: startTrial, range: setRange, finish: finishTrial,
+  apply: applyTrial, beforeLeave: beforeTrialLeave, resolve: resolveTrial
+} = useStyleTrial(layout, selectedItemIds, detail, hiddenItemIds, () => {
+  rangeOpen.value = false;
+  tray.value = previousTray.tab;
+  collapsed.value = previousTray.collapsed;
+  updateSelectionFrame();
+}, notify);
+
+/** 以前のトレイとプロパティを保持し、試着を離れる操作だけを確認する。 */
+const showTab = async (tab: TrayTab) => {
+  if (tab === "styles") {
+    if (labelDraft.value) return notify("表示名の編集を完了してからスタイルを選んでください。", false);
+    if (!startTrial()) return;
+    dismiss();
+    previousTray = { tab: tray.value, collapsed: collapsed.value };
+  } else if (!await beforeTrialLeave()) return;
+  tray.value = tab;
+  collapsed.value = false;
+};
+
+/** メニューから別のレイアウトへ移動する前に試着を解決する。 */
+const openMenu = async () => {
+  if (await beforeTrialLeave()) menu.value = "menu";
+};
+
+/** 試着中だけは折り畳みで操作ボタンを失わないようにする。 */
+const fold = async () => {
+  const value = !collapsed.value;
+  if (await beforeTrialLeave()) collapsed.value = value;
+};
+
+/** 対象がなければ、新規追加または一覧から選び直す。 */
+const pickKey = () => {
+  resolveTrial(false);
+  if (!hasKeys.value) return showTab("parts");
+  if (!panel.value) void togglePanel();
+};
 
 /** 選択した項目をトレイ側のボタンからも追加・解除・復元できるようにする。 */
 const selectRange = (ids: string[]) => {
@@ -367,8 +416,10 @@ const selectRange = (ids: string[]) => {
 };
 
 /** レイヤー欄と作業面で同じ倍率とスクロールを使う。 */
-const togglePanel = () => {
-  panel.value = !panel.value;
+const togglePanel = async () => {
+  const open = !panel.value || !!trial.value;
+  if (!await beforeTrialLeave()) return;
+  panel.value = open;
   if (panel.value) collapsed.value = true;
   updateSelectionFrame();
 };
@@ -687,6 +738,10 @@ const onDeleteLayout = async () => {
 const onKeyDown = (e: KeyboardEvent) => {
   if (e.isComposing || labelDraft.value || showSave.value || showImageDialog.value || menu.value || actionsOpen.value ||
     document.querySelector(".editor-dialog, .el-popper:not([aria-hidden='true']) [role='listbox']")) return;
+  if (trial.value) {
+    if (e.key === "Escape") finishTrial();
+    return;
+  }
   if (isShortcutControlTarget(e.target) && !(modern && e.target instanceof HTMLElement &&
     e.target.closest("button") && !e.target.closest(".el-input, .el-popper"))) return;
   if (e.key === "Escape") {
@@ -898,16 +953,16 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <component :is="modern ? StudioLayout : ConfigLayout" :panel="panel">
+  <component :is="modern ? StudioLayout : ConfigLayout" :panel="panel" :shelved="!!trial">
     <template #header>
-      <StudioBar v-if="modern" :name="layout?.name" editable @menu="menu = 'menu'">
+      <StudioBar v-if="modern" :name="layout?.name" editable @menu="openMenu">
         <button v-if="store.saveStatus === 'failed'" class="studio-button failure" @click="showSave = true">未保存・再試行</button>
-        <button class="studio-button compact" title="元に戻す" aria-label="元に戻す" :disabled="!store.canUndo"
+        <button class="studio-button compact" title="元に戻す" aria-label="元に戻す" :disabled="!!trial || !store.canUndo"
           @click="restoreLayout(false)"><StudioIcon name="undo" /></button>
-        <button class="studio-button compact" title="やり直す" aria-label="やり直す" :disabled="!store.canRedo"
+        <button class="studio-button compact" title="やり直す" aria-label="やり直す" :disabled="!!trial || !store.canRedo"
           @click="restoreLayout(true)"><StudioIcon name="redo" /></button>
         <span class="bar-divider" />
-        <button class="studio-button" :aria-pressed="panel" @click="togglePanel">
+        <button class="studio-button" :aria-pressed="panel && !trial" @click="togglePanel">
           <StudioIcon :name="panel ? 'selectedLayers' : 'layers'" />レイヤー
         </button>
         <button class="studio-button primary done" @click="done">完了</button>
@@ -938,14 +993,17 @@ onUnmounted(() => {
               id="layout-area"
               data-testid="layout-edit-area"
               class="container"
+              :class="{ reduced: modern && zoom < 1 }"
               :style="[layoutStyle, layoutPlacementStyle]"
             >
-              <template v-for="item in items" :key="item.id">
+              <template v-for="item in trialItems ?? items" :key="item.id">
                 <KeyboardButton
                   v-if="item.type === 'key'"
                   v-show="!isItemHidden(item.id)"
                   class="configurable"
                   :id="item.id"
+                  :class="{ trying: trial && trialIds.includes(item.id) }"
+                  :is-down="!!trialItems && showPressed && trialIds.includes(item.id)"
                   :key-data="labelDraft?.id === item.id ? labelDraft : item"
                 />
                 <Mouse
@@ -1000,7 +1058,7 @@ onUnmounted(() => {
           <span>下のパーツから選ぶか、キャンバスにドラッグしてください。</span>
           <button class="studio-button framed" @click="placePart('key')">キーを置く</button>
         </div>
-        <div v-if="modern && layout?.keys.length" class="selection-tools">
+        <div v-if="modern && !trial && layout?.keys.length" class="selection-tools">
           <button v-if="!selectedItemsCount" class="studio-button" @click="actionsOpen = true">
             <StudioIcon name="multiple" />複数選択
           </button>
@@ -1012,7 +1070,7 @@ onUnmounted(() => {
             <button class="studio-button compact" aria-label="選択を解除" title="選択を解除" @click="clearSelection"><StudioIcon name="close" /></button>
           </template>
         </div>
-        <div v-if="modern && notice && !notice.removed" class="edit-notice" role="status">
+        <div v-if="modern && !trial && notice && !notice.removed" class="edit-notice" role="status">
           <span>{{ notice.text }}</span>
           <button v-if="notice.revision !== undefined" class="studio-button" @click="undoNotice">取り消す</button>
           <button class="studio-button compact" aria-label="通知を閉じる" @click="dismiss"><StudioIcon name="close" /></button>
@@ -1057,18 +1115,28 @@ onUnmounted(() => {
         @select="onSelectLayerItem" @range="selectRange" @detail="detailId = $event"
         @toggle="onToggleLayerVisibility" @reorder="onReorderLayers" @refresh="updateSelectionFrame"
         @image="openLibrary" @label="labelDraft = $event" @message="notify($event, true, selectedItemIds)"
-        @background="showTab('background')" />
+        @background="showTab('background')" @styles="showTab('styles')" />
     </template>
     <template #tray>
-      <div class="tray-tabs">
-        <button v-for="tab in tabs" :key="tab.id" class="studio-button"
+      <div class="tray-tabs" :class="{ styling: trial }">
+        <button v-for="tab in tabs" :key="tab.id" class="studio-button tab"
           :aria-pressed="!collapsed && tray === tab.id" @click="showTab(tab.id)">
           <StudioIcon :name="!collapsed && tray === tab.id ? tab.active : tab.icon" />{{ tab.title }}
         </button>
+        <template v-if="trial">
+          <span v-if="!trialValid" role="alert" class="studio-error">対象が変わりました。選び直してください。</span>
+          <span v-else class="trial-state" role="status"><StudioIcon name="trying" />{{ candidate ? "試着中" : "試着" }}</span>
+          <button class="studio-button framed scope" aria-label="適用するキー" @click="rangeOpen = true">
+            <span>{{ trialLabel }}</span><StudioIcon name="down" />
+          </button>
+          <button class="studio-button framed" @click="finishTrial">取消</button>
+          <button class="studio-button primary" :disabled="!trialValid || !candidate" @click="applyTrial">{{ trialIds.length }}個に適用</button>
+        </template>
         <button class="studio-button compact collapse" :aria-label="collapsed ? 'トレイを開く' : 'トレイを閉じる'"
-          :aria-expanded="!collapsed" @click="collapsed = !collapsed"><StudioIcon name="collapse" /></button>
+          :aria-expanded="!collapsed" @click="fold"><StudioIcon name="collapse" /></button>
       </div>
       <div v-if="layout && !collapsed" class="tray-body">
+        <StyleShelf v-if="trial" :current="candidate" :pressed="showPressed" @try="candidate = $event" @press="showPressed = $event" />
         <div v-if="tray === 'images'" class="image-tray">
           <button class="studio-button framed" @click="openLibrary()"><StudioIcon name="plus" />取り込む</button>
           <ImageTiles v-if="store.images.length" tray :images="store.images" @choose="openLibrary(undefined, $event)" />
@@ -1168,6 +1236,10 @@ onUnmounted(() => {
         :pressed="request.slot === 'keyActive'" :button="sampleButton" />
     </template>
   </ImageLibrary>
+  <StyleRangeDialog v-if="rangeOpen && trial" :targets="trial" :name="detail && itemName(detail)" @cancel="rangeOpen = false"
+    @change="setRange($event); rangeOpen = false" />
+  <StyleTrialNotice v-if="trialWarning" :warning="trialWarning" :has-keys="hasKeys" :count="trialIds.length" :valid="trialValid"
+    @cancel="resolveTrial(false)" @select="pickKey" @discard="finishTrial" @apply="applyTrial" />
   <SelectionActions v-if="actionsOpen" :items="items" :count="selectedItemsCount" :can-paste="canPaste"
     @close="actionsOpen = false" @command="selectionCommand" @range="selectRange" />
   <EditorDialog v-if="notice?.removed" :title="notice.text" :icon="restoreIcon" @cancel="dismiss">
@@ -1240,7 +1312,7 @@ onUnmounted(() => {
 .tray-tabs {
   display: flex; align-items: center; gap: 12px; padding: 0 20px; height: 52px; border-bottom: 1px solid var(--line);
   overflow-x: auto;
-  .studio-button:not(.compact) {
+  .studio-button.tab {
     position: relative;
     height: 100%;
     font-size: 16px;
@@ -1251,8 +1323,24 @@ onUnmounted(() => {
       &::after { content: ""; position: absolute; height: 2px; inset: auto 4px -1px; background: var(--accent); }
     }
   }
+  &.styling {
+    gap: 8px;
+    .trial-state, .studio-error { margin-left: auto; }
+    .trial-state { display: flex; flex: none; align-items: center; gap: 8px; height: 32px; padding: 0 16px; border-radius: 8px;
+      background: var(--soft); color: var(--accent); font-weight: 700; }
+    .scope span { max-width: 144px; overflow: hidden; text-overflow: ellipsis; }
+    .collapse { margin-left: 0; }
+    @media (max-width: 1120px) {
+      gap: 4px; padding-inline: 12px;
+      .studio-button:not(.compact), .trial-state { padding-inline: 12px; font-size: 14px; }
+      .scope span { max-width: 112px; }
+    }
+  }
   .collapse { margin-left: auto; &[aria-expanded=false] img { transform: rotate(180deg); } }
 }
+/* キャンバス単位で合成してから縮小し、四辺の継ぎ目に下地が透けるのを防ぐ。 */
+.container.reduced:has(:deep(.is-sliced)) { will-change: transform; }
+.configurable.trying { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 14px; }
 .image-tray { display: flex; align-items: center; gap: 8px; padding-left: 20px; min-height: 120px; }
 .image-tray small { color: var(--muted); }
 .image-preview { width: 100%; height: 100%; }
