@@ -1,4 +1,5 @@
 /** キーの見た目だけを表す。入力、位置、文字列、フォントとサイズは含まない。 */
+import { maxImageBufferBytes } from "./imageInput.ts";
 import type { KeyboardKeyAppearance, KeyboardKeyData, KeyboardKeyImageState, NineSliceInsets } from "./types";
 
 export type KeyStyle = {
@@ -7,6 +8,23 @@ export type KeyStyle = {
   appearance: KeyboardKeyAppearance;
   images: Pick<KeyboardKeyData["images"], KeyboardKeyImageState>;
   color: string;
+};
+
+export const styleExtension = ".kemosika-style";
+export const maxStyleBytes = maxImageBufferBytes * 2 + 64 * 1024;
+export const maxStyleName = 128;
+
+/** 元のスタイルは残し、すでに番号がある場合はその次を提案する。 */
+export const nextStyleName = (name: string, existing: readonly KeyStyle[]): string => {
+  const names = new Set(existing.map(style => style.name));
+  const base = name.replace(/ [1-9][0-9]*$/, "");
+  const root = names.has(base) ? base : name;
+  let serial = 2;
+  while (true) {
+    const suffix = " " + serial++;
+    const candidate = root.slice(0, maxStyleName - suffix.length).trimEnd() + suffix;
+    if (!names.has(candidate)) return candidate;
+  }
 };
 
 /** 80 px の原画で雲や星が固定されるように、背景ごとの境界を使う。 */
@@ -42,3 +60,10 @@ export const styledKey = (key: KeyboardKeyData, style: KeyStyle): KeyboardKeyDat
 export const presetName = (key: KeyboardKeyData): string | undefined =>
   keyPresets.find(style => style.appearance.type === "image" && key.images.keyDefault === style.images.keyDefault &&
     key.images.keyActive === style.images.keyActive)?.name;
+
+/** 外観以外は見本の値に固定し、実際のレイアウト情報を含めない。 */
+export const styleExample = (style: KeyStyle, label: string, width: number, x: number): KeyboardKeyData => styledKey({
+  type: "key", id: label, x, y: 0, width, height: 80, rotation: 0,
+  codeMap: [], images: { keyDefault: "", keyActive: "", keyLocked: "" },
+  text: { isVisible: true, normalCharacter: label, size: 30, color: style.color }
+}, style);

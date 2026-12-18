@@ -13,6 +13,7 @@ import {
 } from "electron";
 import { EventType, UiohookKey, uIOhook } from "uiohook-napi";
 import * as store from "./store";
+import { previewPressed, createPressed, saveStyle, importStyle, exportStyle } from "./style-library";
 import { initSentry } from "./utils/sentry";
 import { getAppSettings, setErrorReportingEnabled } from "./settings";
 import { imageLabel, inputFormat } from "../shared/imageInput.ts";
@@ -166,7 +167,7 @@ const handleRendererInvoke = <T>(
 ): void => {
   ipcMain.handle(channel, async (event, payload) => {
     assertAllowedIpcSender(event);
-    if (channel.startsWith("editor:") &&
+    if ((channel.startsWith("editor:") || channel.startsWith("style:")) &&
         (!editorWindow || event.sender !== editorWindow.webContents ||
          event.senderFrame !== editorWindow.webContents.mainFrame)) {
       throw new Error("編集画面から操作してください。");
@@ -534,6 +535,16 @@ app
       return saveImportedLayoutPackage(sourcePackage);
     });
 
+    handleRendererInvoke("style:list", () => store.getStyles());
+    handleRendererInvoke("style:preview-pressed", (_, id) => previewPressed(id));
+    handleRendererInvoke("style:create-pressed", (_, id) => createPressed(id));
+    handleRendererInvoke("style:save", (_, payload) => saveStyle(payload));
+    handleRendererInvoke("style:import", (_, payload) => importStyle(payload));
+    handleRendererInvoke("style:export", (_, id) => {
+      if (!editorWindow) throw new Error("編集画面を開いてから書き出してください。");
+      return exportStyle(editorWindow, id);
+    });
+
     handleRendererInvoke("image:save-buffer", async (_, payload) => {
       const data = parseImageSaveBufferInput(payload);
       const input = data.buffer;
@@ -548,6 +559,7 @@ app
 
     handleRendererInvoke("image:delete", async (_, payload) => {
       const id = parseId(payload);
+      if (store.styleUses(id)) throw new Error("マイスタイルで使用中の画像です。別の画像を選んでください。");
       if (DEFAULT_KEY_IMAGE_RECORDS.some((image) => image.id === id)) {
         throw new Error("初期画像は削除できません。キー設定から画像を差し替えてください。");
       }

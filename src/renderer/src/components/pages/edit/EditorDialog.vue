@@ -5,18 +5,20 @@ withDefaults(defineProps<{
   icon?: string;
   width?: number;
   context?: string;
+  busy?: boolean;
 }>(), { width: 584 });
 defineEmits<{ cancel: [] }>();
 </script>
 
 <template>
   <ElDialog :model-value="true" :width="width" :title="title" :show-close="false"
-    :close-on-click-modal="false" align-center append-to-body class="editor-dialog"
+    :close-on-press-escape="!busy" :close-on-click-modal="false" align-center append-to-body class="editor-dialog"
     @close="$emit('cancel')">
     <template #header="{ titleId }">
       <span v-if="icon" class="editor-dialog__icon"><img :src="icon" alt="" /></span>
       <h2 :id="titleId">{{ title }}</h2>
-      <button type="button" class="editor-dialog__close" aria-label="閉じる" @click="$emit('cancel')">
+      <div v-if="$slots.tools" class="editor-dialog__tools"><slot name="tools" /></div>
+      <button type="button" :disabled="busy" class="editor-dialog__close" aria-label="閉じる" @click="$emit('cancel')">
         <img src="@/assets/editor/close.svg?url" alt="" />
       </button>
     </template>
@@ -66,6 +68,8 @@ defineEmits<{ cancel: [] }>();
     cursor: pointer;
     &:hover { background: #f2f5fa; }
   }
+  .editor-dialog__tools { display: flex; gap: 12px; align-items: center; margin-left: auto; }
+  .editor-dialog__tools + .editor-dialog__close { margin-left: 0; }
   .editor-dialog__context {
     color: #2856d5;
     font-weight: 700;

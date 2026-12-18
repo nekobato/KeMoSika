@@ -25,7 +25,7 @@ const name = computed(() => {
   const asset = store.images.find(image => image.id === images.value.keyDefault);
   return standard.value ? "標準" : presetName(props.item) ?? (asset ? assetName(asset) : "画像");
 });
-const dialog = ref<"standard" | "pressed" | "inherit">();
+const dialog = ref<"standard" | "pressed" | "inherit" | "auto">();
 const slicing = ref<KeyboardKeyImageState>();
 const pressed = ref<HTMLButtonElement>();
 const context = computed(() => itemName(props.item));
@@ -44,6 +44,37 @@ const inherit = () => {
   }
   if (images.value.keyActive) emit("change", replaceKeyImage(props.item, "keyActive", ""));
   dialog.value = undefined;
+};
+
+const generating = ref(false);
+const generationFailed = ref(false);
+
+/** 透過を保って通常画像から押下を作り、同寸の四辺を複製する。 */
+const generate = async () => {
+  if (generating.value) return;
+  if (appearance.value.nineSlice?.keyActive && dialog.value !== "auto") {
+    dialog.value = "auto";
+    return;
+  }
+  const source = images.value.keyDefault;
+  const id = props.item.id;
+  generationFailed.value = false;
+  generating.value = true;
+  try {
+    const saved = await window.kemosikaApi.createPressed(source);
+    store.images.push(saved);
+    if (id !== props.item.id || source !== images.value.keyDefault) return;
+    const key = replaceKeyImage(props.item, "keyActive", saved.id);
+    const normal = appearance.value.nineSlice?.keyDefault;
+    if (normal && key.appearance?.nineSlice) key.appearance.nineSlice.keyActive = { ...normal };
+    emit("change", key);
+    dialog.value = undefined;
+  } catch {
+    generationFailed.value = true;
+    dialog.value = "pressed";
+  } finally {
+    generating.value = false;
+  }
 };
 
 /** 選んだ画像の四辺だけを反映する。 */
@@ -72,7 +103,7 @@ watch(() => props.item.images.keyActive, async () => {
     <button class="studio-button" aria-label="通常画像を選択" @click="emit('image', 'keyDefault')">
       <ItemThumbnail :item="item" :size="80" /><span>通常<StudioIcon name="right" /></span>
     </button>
-    <button ref="pressed" class="studio-button" aria-label="押したときの表現" @click="dialog = 'pressed'">
+    <button ref="pressed" class="studio-button" aria-label="押したときの表現" @click="generationFailed = false; dialog = 'pressed'">
       <ItemThumbnail :item="item" :size="80" pressed /><span>押したとき<StudioIcon name="right" /></span>
     </button>
   </div>
@@ -90,19 +121,31 @@ watch(() => props.item.images.keyActive, async () => {
       <ElButton type="primary" @click="mode('standard')">標準に戻す</ElButton>
     </template>
   </EditorDialog>
-  <EditorDialog v-if="dialog === 'pressed'" :icon="pressedIcon" :context="context" title="押したときの表現" @cancel="dialog = undefined">
+  <EditorDialog v-if="dialog === 'pressed'" :icon="pressedIcon" :context="context" :busy="generating" title="押したときの表現" @cancel="dialog = undefined">
     <div class="studio-group">
-      <div class="studio-info current">現在<ItemThumbnail :item="item" pressed :size="88" /></div>
-      <button class="studio-button row" :aria-pressed="!images.keyActive && !standard" @click="inherit">
+      <div class="studio-info current"><ItemThumbnail :item="item" :size="80" /><StudioIcon name="right" /><ItemThumbnail :item="item" pressed :size="80" /></div>
+      <div v-if="generationFailed" class="studio-error" role="alert">押下画像を作れませんでした。通常画像を選び直すか、別の画像を指定してください。</div>
+      <button class="studio-button row" :disabled="generating" :aria-pressed="!images.keyActive && !standard" @click="inherit">
         <StudioIcon name="inherit" />通常と同じ<small>画像と四辺を引き継ぐ</small><StudioIcon name="right" />
       </button>
-      <button class="studio-button row" @click="emit('image', 'keyActive')">
+      <button class="studio-button row" :disabled="generating" @click="generate">
+        <StudioIcon name="sun" />自動<small>{{ generating ? "作成中…" : "通常画像から作成" }}</small><StudioIcon name="right" />
+      </button>
+      <button class="studio-button row" :disabled="generating" @click="emit('image', 'keyActive')">
         <StudioIcon name="pictureChoice" />別の画像<small>ライブラリから選択</small><StudioIcon name="right" />
       </button>
     </div>
     <template #footer>
-      <ElButton text @click="dialog = undefined">キャンセル</ElButton>
-      <ElButton v-if="images.keyActive && !standard" @click="slicing = 'keyActive'">押下の微調整</ElButton>
+      <ElButton text :disabled="generating" @click="dialog = undefined">キャンセル</ElButton>
+      <ElButton :disabled="generating" v-if="images.keyActive && !standard" @click="slicing = 'keyActive'">押下の微調整</ElButton>
+    </template>
+  </EditorDialog>
+  <EditorDialog v-if="dialog === 'auto'" :busy="generating" title="押下の画像と四辺を作り直しますか？" :icon="resetIcon"
+    :context="context" @cancel="dialog = 'pressed'">
+    <div class="studio-info">押下に設定した画像と四辺を、通常画像から作った見た目に変更します。</div>
+    <template #footer>
+      <ElButton text :disabled="generating" @click="dialog = 'pressed'">変更しない</ElButton>
+      <ElButton type="primary" :loading="generating" @click="generate">自動で作る</ElButton>
     </template>
   </EditorDialog>
   <EditorDialog v-if="dialog === 'inherit'" title="四隅の調整をリセットしますか？" :icon="resetIcon" :context="context" @cancel="dialog = 'pressed'">

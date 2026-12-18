@@ -114,3 +114,15 @@ export const createNineSliceStyle = (
     borderImageRepeat: "stretch"
   };
 };
+
+/** 拡大・縮小済みのガイドの移動量を元画像の整数値に戻し、反対側を動かさない。 */
+export const draggedInset = (
+  image: ImageDimensions, display: ImageDimensions, initial: NineSliceInsets, side: keyof NineSliceInsets,
+  dx: number, dy: number
+): number => {
+  if (display.width <= 0 || display.height <= 0) return initial[side];
+  const horizontal = side === "left" || side === "right";
+  const offset = horizontal ? dx * image.width / display.width : dy * image.height / display.height;
+  const value = initial[side] + (side === "right" || side === "bottom" ? -offset : offset);
+  return Math.max(0, Math.min(Math.round(value), insetLimit(image, initial, side)));
+};

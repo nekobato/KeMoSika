@@ -15,9 +15,11 @@ import type {
   LayoutExportResult,
   LayoutImportResult,
   ImageSaveResult,
+  StyleRegistration,
   KeyboardLockState
 } from "@shared/app-api";
-import type { LayoutData } from "@shared/types";
+import type { KeyStyle } from "@shared/keyStyles";
+import type { LayoutData, LayoutItemImage } from "@shared/types";
 import type { VisualizerInputEvent } from "@shared/input";
 // Bundle the SDK bridge into the sandboxed preload; this does not send reports.
 import "@sentry/electron/preload";
@@ -63,6 +65,12 @@ contextBridge.exposeInMainWorld("kemosikaApi", {
   stopBrowserDisplay: () => invoke<DisplayStatus>("browser-display:stop"),
   startInputHook: () => invoke<InputStartResult>("uiohook:start"),
   stopInputHook: async () => await invoke<boolean>("uiohook:stop"),
+  listStyles: () => invoke<KeyStyle[]>("style:list"),
+  createPressed: id => invoke<LayoutItemImage>("style:create-pressed", id),
+  previewPressed: id => invoke<string>("style:preview-pressed", id),
+  saveStyle: input => invoke<StyleRegistration>("style:save", input),
+  importStyle: input => invoke<StyleRegistration>("style:import", input),
+  exportStyle: id => invoke<LayoutExportResult>("style:export", id),
   getConfig: async () => await invoke<ConfigData>("config:get"),
   setConfig: async (data) => await invoke<ConfigData>("config:set", data),
   getLayouts: async () => await invoke<LayoutData[]>("layout:get-all"),

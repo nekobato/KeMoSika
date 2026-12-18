@@ -87,6 +87,11 @@ const tabs = [
   { id: "background", title: "背景", icon: "background", active: "activeBackground" }
 ] as const;
 
+/** スタイルとレイアウトを取り違えた場合、試着と保存を解決した上でホームに移る。 */
+const openLayoutImport = () => {
+  void router.push({ name: "Index", query: { layoutId: store.activeLayout?.id, open: "layouts" } });
+};
+
 /** 保存が終わった編集対象をホームでも選択しておく。 */
 const done = () => {
   menu.value = undefined;
@@ -1136,7 +1141,7 @@ onUnmounted(() => {
           :aria-expanded="!collapsed" @click="fold"><StudioIcon name="collapse" /></button>
       </div>
       <div v-if="layout && !collapsed" class="tray-body">
-        <StyleShelf v-if="trial" :current="candidate" :pressed="showPressed" @try="candidate = $event" @press="showPressed = $event" />
+        <StyleShelf v-if="trial" :current="candidate" :pressed="showPressed" @try="candidate = $event" @layouts="openLayoutImport" @press="showPressed = $event" />
         <div v-if="tray === 'images'" class="image-tray">
           <button class="studio-button framed" @click="openLibrary()"><StudioIcon name="plus" />取り込む</button>
           <ImageTiles v-if="store.images.length" tray :images="store.images" @choose="openLibrary(undefined, $event)" />

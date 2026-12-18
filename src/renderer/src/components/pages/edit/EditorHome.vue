@@ -4,6 +4,7 @@ import { ref, watch } from "vue";
 import type { LayoutData } from "@shared/types";
 import { useStore } from "@/store";
 import BrowserDisplayDialog from "@/components/BrowserDisplayDialog.vue";
+import StyleReader from "./StyleReader.vue";
 import EditorDialog from "./EditorDialog.vue";
 import LayoutSample from "./LayoutSample.vue";
 import StudioIcon from "./StudioIcon.vue";
@@ -38,6 +39,26 @@ const dialog = ref<"copy" | "export" | "check">();
 const name = ref("");
 const over = ref(false);
 const fileInput = ref<HTMLInputElement>();
+const reader = ref<{ initial?: File }>();
+const registered = ref("");
+/** 読み込みに成功したときだけ登録先を知らせる。 */
+const saved = (name: string) => {
+  registered.value = name;
+  reader.value = undefined;
+};
+
+/** レイアウトの入口でスタイルを選んだ場合は別の入口へ案内する。 */
+const receive = (source: File) => {
+  if (source.name.toLowerCase().endsWith(".kemosika-style")) reader.value = { initial: source };
+  else emit("file", source);
+};
+
+/** フォルダーと複数項目のエラーは従来の読み込み処理に任せる。 */
+const dropped = (event: DragEvent) => {
+  over.value = false;
+  if (event.dataTransfer?.files.length === 1) receive(event.dataTransfer.files[0]);
+  else emit("drop", event);
+};
 const activeRow = ref<HTMLElement>();
 watch(() => props.layout?.id, () => {
   dialog.value = undefined;
@@ -58,7 +79,7 @@ const editOrCopy = () => {
 const pick = () => {
   const input = fileInput.value;
   const file = input?.files?.[0];
-  if (file) emit("file", file);
+  if (file) receive(file);
   if (input) input.value = "";
 };
 </script>
@@ -129,17 +150,29 @@ const pick = () => {
       <ElButton type="primary" form="layout-copy" native-type="submit" :disabled="!name.trim() || busy">コピーして編集</ElButton>
     </template>
   </EditorDialog>
-  <EditorDialog v-if="importOpen" :icon="download" title="レイアウトを読み込む" context="レイアウト全体"
+  <StyleReader v-if="reader" home :initial="reader.initial" @cancel="reader = undefined"
+    @layouts="reader = undefined" @saved="saved($event.name)" />
+  <EditorDialog v-else-if="registered" title="マイスタイルに読み込みました" :context="registered"
+    @cancel="registered = ''; emit('import',false)">
+    <div class="studio-info">編集画面の「スタイル」から試着できます。レイアウトは変更されていません。</div>
+    <template #footer>
+      <ElButton type="primary" @click="registered = ''; emit('import',false)">閉じる</ElButton>
+    </template>
+  </EditorDialog>
+  <EditorDialog v-else-if="importOpen" :icon="download" title="レイアウトを読み込む" context="レイアウト全体"
     @cancel="!importing && emit('import', false)">
     <div class="studio-group">
       <button class="drop studio-button" :class="{ over }" data-testid="layout-import-drop-area"
         :disabled="importing" @click="fileInput?.click()" @dragover.prevent="over = true"
-        @dragleave.prevent="over = false" @drop.prevent="over = false; emit('drop', $event)">
+        @dragleave.prevent="over = false" @drop.prevent="dropped">
         <StudioIcon name="folder" />レイアウトをここにドロップ
         <small>.kemosika-layout / .zip またはフォルダーを1つ選択</small>
       </button>
       <input ref="fileInput" hidden type="file" accept=".kemosika-layout,.zip" @change="pick" />
-      <div class="studio-info">配置・入力と画像をまとめて読み込みます。</div>
+      <div class="studio-info">配置・入力と画像をまとめて読み込みます。<br />スタイルだけを読み込むときは、マイスタイルを開きます。</div>
+      <button class="studio-button row" :disabled="importing" @click="reader = {}">
+        <StudioIcon name="palette" />スタイルを読み込む<small>マイスタイル</small><StudioIcon name="right" />
+      </button>
     </div>
     <template #footer>
       <ElButton text :disabled="importing" @click="emit('import', false)">キャンセル</ElButton>

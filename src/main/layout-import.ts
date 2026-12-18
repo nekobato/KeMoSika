@@ -71,6 +71,7 @@ export const readLayoutImportPackageFromPath = async (
 
   if (sourceStat.isFile()) {
     const extension = path.extname(sourcePath).toLowerCase();
+    if (extension === ".kemosika-style") throw new Error("スタイルは「マイスタイル」から読み込んでください。");
     if (!archiveExtensions.has(extension)) {
       throw new Error("対応していないインポートファイルです。");
     }
@@ -93,6 +94,7 @@ export const readLayoutImportPackageFromArchive = (
 ): LayoutImportPackage => {
   if (fileName) {
     const extension = path.extname(fileName).toLowerCase();
+    if (extension === ".kemosika-style") throw new Error("スタイルは「マイスタイル」から読み込んでください。");
     if (!archiveExtensions.has(extension)) {
       throw new Error("対応していないインポートファイルです。");
     }
@@ -117,6 +119,10 @@ export const readLayoutImportPackageFromArchive = (
   return createValidatedImportPackage("archive", manifest, layout, images);
 };
 
+/** レイアウトとスタイルの読み込みで、同じ素材への参照を1つの新しいIDにそろえる。 */
+export const importImageMap = (ids: string[], createId: () => string): Map<string, string> =>
+  new Map([...new Set(ids.filter(Boolean))].map(id => [id, createId()]));
+
 /**
  * Creates an import payload with fresh layout and image identifiers.
  */
@@ -126,7 +132,7 @@ export const prepareLayoutImport = ({
   createId
 }: LayoutImportPrepareInput): PreparedLayoutImport => {
   const imageIds = collectLayoutImageIds(sourcePackage.layout);
-  const imageIdMap = new Map(imageIds.map((imageId) => [imageId, createId()]));
+  const imageIdMap = importImageMap(imageIds, createId);
   const layout = replaceLayoutImageIds(
     cloneLayout(sourcePackage.layout),
     imageIdMap

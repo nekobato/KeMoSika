@@ -60,7 +60,7 @@ const copyName = ref("");
 const isExporting = ref(false);
 const showExportErrorDialog = ref(false);
 const exportErrorMessage = ref("");
-const showImportDialog = ref(false);
+const showImportDialog = ref(route.query.open === "layouts");
 const isImporting = ref(false);
 const isImportDragOver = ref(false);
 
@@ -454,6 +454,7 @@ watch(
 
 onMounted(() => {
   void centerSelectedLayoutPreview();
+  if (route.query.open === "layouts") void router.replace({ name: "Index", query: { layoutId: route.query.layoutId } });
 });
 
 const handleLeftAction = () => {
