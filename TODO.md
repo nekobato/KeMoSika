@@ -22,6 +22,7 @@
 
 ## UIと初期データ
 
+- [ ] [エディタの実装計画](./plans/editor-ui/README.md) に沿って画面を移行し、[段階別のQA](./plans/editor-ui/qa.md) を実施する。
 - [ ] キャンバスサイズをdragで変更できるようにする。
 - [ ] `onRotateGroup`がgroupの中心を基準に回転するようにする。
 - [ ] MacBook Airのkeyboard layoutを追加する。
