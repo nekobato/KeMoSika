@@ -43,14 +43,44 @@ import { useEditLayout } from "@/composables/edit/useEditLayout";
 import { useEditItemByKey } from "@/composables/edit/useEditItemByKey";
 import { showErrorMessage } from "@/services/message";
 import router from "@/router";
-import { createLayoutBackgroundStyle } from "@/utils/layoutBackground";
+import { useViewport } from "@/composables/edit/useViewport";
+import { workBackground } from "@/composables/edit/viewport";
+import StudioBar from "@/components/pages/edit/StudioBar.vue";
+import StudioLayout from "@/components/pages/edit/StudioLayout.vue";
+import StudioIcon from "@/components/pages/edit/StudioIcon.vue";
+import LayoutMenu from "@/components/pages/edit/LayoutMenu.vue";
+import WorkspaceZoom from "@/components/pages/edit/WorkspaceZoom.vue";
+import BackgroundTray from "@/components/pages/edit/BackgroundTray.vue";
+import PartsTray from "@/components/pages/edit/PartsTray.vue";
 import { replaceKeyImage } from "@shared/keyAppearance";
 import { getLayerItemLabel, type LayerSelectionRequest } from "@/utils/layerOrder";
 
 const route = useRoute();
 const store = useStore();
+const modern = route.name === "Studio";
+const menu = ref<"menu" | "settings" | "shortcuts">();
+const panel = ref(false);
+const tray = ref<"parts" | "background">("parts");
+const collapsed = ref(false);
+const tabs = [
+  { id: "parts", title: "パーツ", icon: "inactivePieces", active: "pieces" },
+  { id: "background", title: "背景", icon: "background", active: "activeBackground" }
+] as const;
+
+/** 必要な設定を開いたときだけトレイを展開する。 */
+const showTab = (tab: typeof tray.value) => {
+  tray.value = tab;
+  collapsed.value = false;
+};
+
+/** 保存が終わった編集対象をホームでも選択しておく。 */
+const done = () => {
+  menu.value = undefined;
+  void router.push({ name: "Index", query: { layoutId: store.activeLayout?.id } });
+};
+
 const { showSave, cancelLeave, retrySave, awaitSave } = useEditorExit();
-const { addKey, addMouse } = useEditLayout();
+const { addKey, addMouse, place } = useEditLayout();
 const { updateItemByKey } = useEditItemByKey();
 const activeKeyIndexes = ref<number[]>([]);
 const asideTab = ref<"layers" | "settings">("settings");
@@ -63,7 +93,6 @@ const imageSelectionTarget = ref<ImageSelectionTarget>();
 const previewRef = ref<HTMLDivElement>();
 const moveableRef = ref<Moveable>();
 const showImageDialog = ref(false);
-const canvasPadding = 2400;
 const panThreshold = 4;
 
 type CanvasPanState = {
@@ -100,25 +129,14 @@ const itemIdSelectors = computed(() =>
     .map((item) => `#layout-area .configurable#${CSS.escape(item.id)}`),
 );
 
+const { zoom, percent, surface, canvasStyle, placement: layoutPlacementStyle, resize, stepZoom, pointAt } =
+  useViewport(previewRef, layout, modern, () => updateSelectionFrame());
+
 const layoutStyle = computed(() => {
   return {
     width: `${layout.value?.width}px`,
     height: `${layout.value?.height}px`,
-    ...createLayoutBackgroundStyle(layout.value?.background),
-  };
-});
-
-const canvasStyle = computed(() => {
-  return {
-    width: `${(layout.value?.width ?? 0) + canvasPadding * 2}px`,
-    height: `${(layout.value?.height ?? 0) + canvasPadding * 2}px`,
-  };
-});
-
-const layoutPlacementStyle = computed(() => {
-  return {
-    left: `${canvasPadding}px`,
-    top: `${canvasPadding}px`,
+    ...(layout.value && workBackground(layout.value.background, surface.value)),
   };
 });
 
@@ -147,6 +165,10 @@ const isConnectedTarget = (target?: Element | null): target is Element =>
  * Scrolls the edit viewport so that the layout center starts at viewport center.
  */
 const centerPreview = () => {
+  if (modern) {
+    resize();
+    return;
+  }
   const preview = previewRef.value;
   const layoutEl = document.getElementById("layout-area");
 
@@ -292,6 +314,31 @@ const updateSelectionFrame = () => {
   });
 };
 
+/** 復元直後に過去のインデックスで別の項目を選ばない。 */
+const restoreLayout = (redo: boolean) => {
+  if (redo ? store.redo() : store.undo()) clearSelection();
+};
+
+/** 初回追加は表示中央、ドロップ時は指定点をレイアウト座標として使用する。 */
+const placePart = (type: "key" | "mouse", at?: { x: number; y: number }) => {
+  const bounds = previewRef.value?.getBoundingClientRect();
+  const data = layout.value;
+  if (!bounds || !data) return;
+  const center = at ?? pointAt(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2);
+  if (!center) return;
+  const id = place(type, {
+    x: position(center.x - 24) + 24, y: position(center.y - 24) + 24
+  });
+  if (id) onSelectLayerItem({ itemId: id, additive: false, range: false });
+};
+
+/** 認識できるパーツだけを受け付ける。 */
+const dropPart = (event: DragEvent) => {
+  if (!modern) return;
+  const kind = event.dataTransfer?.getData("application/x-kemosika-part");
+  if (kind === "key" || kind === "mouse") placePart(kind, pointAt(event.clientX, event.clientY));
+};
+
 const isItemHidden = (itemId: string): boolean =>
   hiddenItemIds.value.includes(itemId);
 
@@ -427,7 +474,7 @@ const onItemPress = (event: PointerEvent, target: HTMLElement): void => {
     const dx = pointer.clientX - event.clientX;
     const dy = pointer.clientY - event.clientY;
     if (!geometryChanged && Math.hypot(dx, dy) < panThreshold) return;
-    previewTransform(target, { x: position(x + dx), y: position(y + dy) });
+    previewTransform(target, { x: position(x + dx / zoom.value), y: position(y + dy / zoom.value) });
     updateSelectionFrame();
   };
   /** ポインターを放した時点で1回だけ保存する。 */
@@ -558,7 +605,8 @@ const onDeleteLayout = async () => {
 
 /** 編集で扱うキーだけを引き受け、ウィンドウの終了や Tab 移動を妨げない。 */
 const onKeyDown = (e: KeyboardEvent) => {
-  if (showSave.value || showImageDialog.value || isShortcutControlTarget(e.target)) return;
+  if (showSave.value || showImageDialog.value || menu.value || document.querySelector(".editor-dialog") ||
+      isShortcutControlTarget(e.target)) return;
 
   if (e.isComposing || e.altKey) return;
   const shortcut = e.metaKey || e.ctrlKey;
@@ -753,16 +801,25 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <ConfigLayout>
+  <component :is="modern ? StudioLayout : ConfigLayout" :panel="panel">
     <template #header>
-      <Header>
+      <StudioBar v-if="modern" :name="layout?.name" editable @menu="menu = 'menu'">
+        <button v-if="store.saveStatus === 'failed'" class="studio-button failure" @click="showSave = true">未保存・再試行</button>
+        <button class="studio-button compact" title="元に戻す" aria-label="元に戻す" :disabled="!store.canUndo"
+          @click="restoreLayout(false)"><StudioIcon name="undo" /></button>
+        <button class="studio-button compact" title="やり直す" aria-label="やり直す" :disabled="!store.canRedo"
+          @click="restoreLayout(true)"><StudioIcon name="redo" /></button>
+        <span class="bar-divider" />
+        <button class="studio-button primary done" @click="done">完了</button>
+      </StudioBar>
+      <Header v-else>
         <ElButton v-if="store.saveStatus === 'failed'" text type="danger" style="-webkit-app-region: no-drag"
           @click="showSave = true">未保存・再試行</ElButton>
       </Header>
     </template>
     <template #main>
       <main class="edit-main">
-        <div class="canvas-status" v-if="layout">
+        <div class="canvas-status" v-if="!modern && layout">
           <strong class="canvas-status-name">{{ layout.name }}</strong>
           <span class="canvas-status-meta">{{ layoutSizeLabel }} · {{ selectionStatusLabel }}</span>
         </div>
@@ -772,8 +829,12 @@ onUnmounted(() => {
           ref="previewRef"
           v-if="layout"
           @pointerdown.capture="onCanvasPointerDown"
+          @dragover.prevent @drop.prevent="dropPart"
         >
           <div class="editor-canvas" :style="canvasStyle">
+            <span v-if="modern" class="dimensions" :style="{ left: layoutPlacementStyle.left, top: 'calc(' + layoutPlacementStyle.top + ' - 32px)' }">
+              {{ layoutSizeLabel }}
+            </span>
             <div
               id="layout-area"
               data-testid="layout-edit-area"
@@ -829,8 +890,14 @@ onUnmounted(() => {
             </div>
           </div>
         </div>
+        <div v-if="modern && layout && !items.length && tray === 'parts'" class="intro">
+          <b>最初のキーを置きましょう</b>
+          <span>下のパーツから選ぶか、キャンバスにドラッグしてください。</span>
+          <button class="studio-button framed" @click="placePart('key')">キーを置く</button>
+        </div>
+        <WorkspaceZoom v-if="modern" :percent="percent" @step="stepZoom" @resize="resize" />
       </main>
-      <FloatActions class="editor-tools">
+      <FloatActions v-if="!modern" class="editor-tools">
         <ElButtonGroup class="edit-action-bar" aria-label="Editor Actions">
           <ElButton
             class="float-action-button"
@@ -861,6 +928,21 @@ onUnmounted(() => {
           </ElButton>
         </ElButtonGroup>
       </FloatActions>
+    </template>
+    <template #tray>
+      <div class="tray-tabs">
+        <button v-for="tab in tabs" :key="tab.id" class="studio-button"
+          :aria-pressed="!collapsed && tray === tab.id" @click="showTab(tab.id)">
+          <StudioIcon :name="!collapsed && tray === tab.id ? tab.active : tab.icon" />{{ tab.title }}
+        </button>
+        <button class="studio-button compact collapse" :aria-label="collapsed ? 'トレイを開く' : 'トレイを閉じる'"
+          :aria-expanded="!collapsed" @click="collapsed = !collapsed"><StudioIcon name="collapse" /></button>
+      </div>
+      <div v-if="layout && !collapsed" class="tray-body">
+        <PartsTray v-if="tray === 'parts'" @place="placePart" />
+        <BackgroundTray v-if="tray === 'background'" v-model:surface="surface" :layout="layout"
+          @choose-image="openLayoutBackgroundImageDialog" />
+      </div>
     </template>
     <template #aside>
       <aside class="inspector edit-aside" @keydown.stop>
@@ -942,12 +1024,64 @@ onUnmounted(() => {
         />
       </ElDialog>
     </template>
-  </ConfigLayout>
+  </component>
+  <LayoutMenu v-if="menu && layout" :layout="layout" :start="menu" :await-save="awaitSave"
+    @close="menu = undefined" @background="showTab('background')" @home="done" @save="menu = undefined; showSave = true" />
   <SaveDialog v-if="showSave" :name="layout?.name" :failed="store.saveStatus === 'failed'"
     @cancel="cancelLeave" @retry="retrySave" />
 </template>
 
 <style scoped lang="scss">
+.studio .edit-main {
+  --kmsk-accent: #2856d5;
+  .preview {
+    background: #f4f7fb url("@/assets/editor/dots.png") repeat;
+    background-size: 20px 20px;
+    scrollbar-width: none;
+    isolation: isolate;
+    cursor: grab;
+    &.is-panning { cursor: grabbing; }
+  }
+  .editor-canvas { background-color: transparent; }
+  .container {
+    border-radius: 10px;
+    box-shadow: 0 0 0 1px #b9cbe5, 0 6px 16px #162c5010;
+  }
+  .dimensions {
+    position: absolute;
+    color: var(--muted);
+    font-size: 14px;
+    line-height: 20px;
+    white-space: nowrap;
+    pointer-events: none;
+  }
+}
+.bar-divider { width: 1px; height: 24px; background: var(--line); margin: 0 4px; }
+.studio-button.done { min-width: 72px; }
+.studio-button.failure { color: var(--danger); font-size: 13px; padding: 0 8px; }
+.intro {
+  position: absolute; inset: 40px 24px 72px; display: grid; gap: 12px;
+  justify-items: center; align-content: center; color: var(--muted); pointer-events: none;
+  button { pointer-events: auto; }
+  b { color: var(--ink); font-size: 20px; }
+}
+.tray-tabs {
+  display: flex; align-items: center; gap: 12px; padding: 0 20px; height: 52px; border-bottom: 1px solid var(--line);
+  overflow-x: auto;
+  .studio-button:not(.compact) {
+    position: relative;
+    height: 100%;
+    font-size: 16px;
+    padding: 0 16px;
+    color: var(--muted);
+    &[aria-pressed=true] {
+      background: transparent; color: var(--accent);
+      &::after { content: ""; position: absolute; height: 2px; inset: auto 4px -1px; background: var(--accent); }
+    }
+  }
+  .collapse { margin-left: auto; &[aria-expanded=false] img { transform: rotate(180deg); } }
+}
+.tray-body { min-width: 0; }
 .edit-main {
   isolation: isolate;
   position: relative;

@@ -1,5 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, ref, watch } from "vue";
+import { useStorage } from "@vueuse/core";
+import EditorHome from "@/components/pages/edit/EditorHome.vue";
 import { useStore } from "../store";
 import { Icon } from "@iconify/vue";
 import ConfigLayout from "@/components/layouts/ConfigLayout.vue";
@@ -23,6 +25,22 @@ type LayoutTreeNode = {
 };
 
 const router = useRouter();
+const modern = useStorage("editor-preview", false);
+const creating = ref(false);
+
+/** 組み込みと元の編集データを保持し、新しい ID を受け取ってから編集へ進む。 */
+const createAndEdit = async (template?: LayoutData, name?: string) => {
+  if (creating.value) return;
+  creating.value = true;
+  try {
+    const created = await store.addLayout(template, name);
+    await router.push({ name: "Studio", params: { layoutId: created.id } });
+  } catch {
+    showErrorMessage({ title: "作成できませんでした", detail: "保存先の空き容量やアクセス権を確認してください。" });
+  } finally {
+    creating.value = false;
+  }
+};
 const route = useRoute();
 const store = useStore();
 const layoutTreeRef = ref<TreeInstance>();
@@ -221,7 +239,7 @@ const confirmCopyLayout = async () => {
 
 const gotoEdit = () => {
   if (selectedLayoutSource.value !== "user" || !selectedLayout.value) return;
-  router.push(`/edit/${selectedLayout.value.id}`);
+  void router.push({ name: modern.value ? "Studio" : "Edit", params: { layoutId: selectedLayout.value.id } });
 };
 
 const gotoVisualizer = () => {
@@ -459,9 +477,18 @@ const handleNodeSelect = async (node: LayoutTreeNode) => {
 </script>
 
 <template>
-  <ConfigLayout class="layout-preview kmsk-dotted-background">
+  <EditorHome v-if="modern" :layout="selectedLayout" :source="selectedLayoutSource"
+    :busy="creating || isExporting" :importing="isImporting" :import-open="showImportDialog"
+    :error="showExportErrorDialog ? exportErrorMessage : ''"
+    @select="navigateToLayout" @create="createAndEdit" @edit="gotoEdit" @legacy="modern = false"
+    @visualizer="gotoVisualizer" @export="exportSelectedLayout" @import="showImportDialog = $event"
+    @directory="selectImportDirectory" @file="importDroppedFile" @drop="onImportDrop"
+    @clear-error="showExportErrorDialog = false" />
+  <ConfigLayout v-else class="layout-preview kmsk-dotted-background">
     <template #header>
-      <Header class="header" />
+      <Header class="header">
+        <ElButton class="try-editor" size="small" @click="modern = true">新しいエディタを試す</ElButton>
+      </Header>
     </template>
     <template #main>
       <main class="preview-container" ref="previewContainerRef">
@@ -712,6 +739,7 @@ const handleNodeSelect = async (node: LayoutTreeNode) => {
 </template>
 
 <style lang="scss" scoped>
+.try-editor { -webkit-app-region: no-drag; }
 .list-column {
   width: 100%;
 }
