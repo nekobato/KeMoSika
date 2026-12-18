@@ -1,14 +1,14 @@
 <script setup lang="ts">
 /** キャンバスの横幅を確保し、一覧・詳細が必要な間だけ右側を使う。 */
-defineProps<{ panel?: boolean }>();
+defineProps<{ panel?: boolean; shelved?: boolean }>();
 </script>
 
 <template>
-  <div class="studio editor" :class="{ open: panel }">
+  <div class="studio editor" :class="{ open: panel && !shelved }">
     <slot name="header" />
     <div class="board"><slot name="main" /></div>
     <div class="tray"><slot name="tray" /></div>
-    <aside v-if="panel"><slot name="panel" /></aside>
+    <aside v-if="panel" v-show="!shelved"><slot name="panel" /></aside>
     <slot name="dialog" />
   </div>
 </template>

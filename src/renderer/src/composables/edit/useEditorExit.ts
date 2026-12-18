@@ -4,7 +4,7 @@ import { onBeforeRouteLeave, onBeforeRouteUpdate } from "vue-router";
 import { useStore } from "@/store";
 
 /** 保存失敗時は同じ編集セッションに戻し、再試行に成功したときだけ元の操作を続行する。 */
-export const useEditorExit = (canLeave: () => boolean = () => true) => {
+export const useEditorExit = (canLeave: () => boolean | Promise<boolean> = () => true) => {
   const store = useStore();
   const showSave = ref(false);
   let decision: Promise<boolean> | undefined;
@@ -21,7 +21,7 @@ export const useEditorExit = (canLeave: () => boolean = () => true) => {
 
   /** 未確定の入力を先に確定し、失敗中の移動要求は再試行か取消まで保留する。 */
   const awaitSave = async (): Promise<boolean> => {
-    if (!canLeave()) return false;
+    if (!(await canLeave())) return false;
     if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
     await nextTick();
     if (decision) return decision;

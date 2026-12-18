@@ -4,6 +4,7 @@ import { computed, nextTick, ref, watch } from "vue";
 import type { KeyboardKeyData, KeyboardKeyImageState, NineSliceInsets } from "@shared/types";
 import { replaceKeyImage, resolveKeyAppearance } from "@shared/keyAppearance";
 import { resolveKeyboardKeyImages } from "@shared/imageAssets";
+import { presetName } from "@shared/keyStyles";
 import { itemName } from "@/composables/edit/selection";
 import { assetName } from "@/composables/edit/imageRequest";
 import { useStore } from "@/store";
@@ -22,7 +23,7 @@ const images = computed(() => resolveKeyboardKeyImages(props.item.images));
 const standard = computed(() => appearance.value.type === "standard");
 const name = computed(() => {
   const asset = store.images.find(image => image.id === images.value.keyDefault);
-  return standard.value ? "標準" : asset ? assetName(asset) : "画像";
+  return standard.value ? "標準" : presetName(props.item) ?? (asset ? assetName(asset) : "画像");
 });
 const dialog = ref<"standard" | "pressed" | "inherit">();
 const slicing = ref<KeyboardKeyImageState>();
