@@ -22,9 +22,30 @@ export const loadDisplayPage = async () => {
   return page;
 };
 
+/** 登録した画像と同梱素材だけを参照し、シンボリックリンクは読み込まない。 */
+export const storedAsset = async (id: string, images: LayoutItemImage[]) => {
+  const name = resolveStoredImageFileName(imagePath, id, images);
+  const registered = images.some(image => image.id === id && image.fileName === name);
+  const directory = registered ? imagePath : join(app.getAppPath(), "resources", "default-images");
+  const path = resolveStoredImagePath(directory, name);
+  const info = await lstat(path);
+  if (!info.isFile() || info.size > 10 * 1024 * 1024) throw new Error("invalid image");
+  const bytes = await readFile(path);
+  assertStoredImageData(bytes, name);
+  return { name, bytes };
+};
+
 /** Decode SVG only as an image. Never execute source markup or send the original bytes. */
 export const prepareImages = async (
   sources: Map<string, string>, images: LayoutItemImage[], signal: AbortSignal
+): Promise<Map<string, Buffer>> => renderImages(sources, id => storedAsset(id, images), signal);
+
+/** ネットワークとファイル経路を持たない同じ復号環境で、共有前の検証と押下画像の生成も行う。 */
+export const renderImages = async (
+  sources: Map<string, string>,
+  read: (id: string) => Promise<{ name: string; bytes: Buffer }>,
+  signal: AbortSignal,
+  darken = false
 ): Promise<Map<string, Buffer>> => {
   const result = new Map<string, Buffer>();
   if (!sources.size) return result;
@@ -54,19 +75,14 @@ export const prepareImages = async (
     let totalBytes = 0;
     for (const [id, alias] of sources) {
       signal.throwIfAborted();
-      const name = resolveStoredImageFileName(imagePath, id, images);
-      const registered = images.some(image => image.id === id && image.fileName === name);
-      const directory = registered ? imagePath : join(app.getAppPath(), "resources", "default-images");
-      const path = resolveStoredImagePath(directory, name);
-      const info = await lstat(path);
-      if (!info.isFile() || info.size > 10 * 1024 * 1024) throw new Error("invalid image");
-      const bytes = await readFile(path);
+      const { name, bytes } = await read(id);
+      if (bytes.length > 10 * 1024 * 1024) throw new Error("invalid image");
       assertStoredImageData(bytes, name);
       const mime = name.endsWith(".svg") ? "image/svg+xml" : "image/png";
       if (mime === "image/png" && (bytes.length < 24 || bytes.readUInt32BE(16) > 4096 ||
           bytes.readUInt32BE(20) > 4096)) throw new Error("image dimensions");
       signal.throwIfAborted();
-      // The only interpolated data consists of a fixed MIME type and base64 characters.
+      // 挿入する値は固定の MIME・フィルター文字列と Base64 だけに限定する。
       const encoded: string = await web.executeJavaScript(`(async () => {
         const image = new Image();
         image.src = "data:${mime};base64,${bytes.toString("base64")}";
@@ -76,7 +92,9 @@ export const prepareImages = async (
         const canvas = document.createElement("canvas");
         canvas.width = w;
         canvas.height = h;
-        canvas.getContext("2d").drawImage(image, 0, 0);
+        const context = canvas.getContext("2d");
+        context.filter = "${darken ? "brightness(84%)" : "none"}";
+        context.drawImage(image, 0, 0);
         return canvas.toDataURL("image/png").split(",")[1];
       })()`);
       const png = Buffer.from(encoded, "base64");

@@ -3,6 +3,7 @@ import test from "node:test";
 import type { KeyboardKeyData } from "./types";
 import {
   clampNineSliceInsets,
+  draggedInset,
   createNineSliceStyle,
   normalizeKeyboardKeyAppearance,
   replaceKeyImage,
@@ -64,4 +65,18 @@ test("uses source percentages for SVG/PNG slices and fixed destination corner wi
   });
   assert.deepEqual(createNineSliceStyle("../external", insets, { width: 64, height: 32 }), {});
   assert.deepEqual(createNineSliceStyle("skin", insets, { width: 0, height: 32 }), {});
+});
+
+test("N04: guide displacement uses original pixels and leaves one center pixel", () => {
+  const image = { width: 48, height: 32 };
+  const shown = { width: 192, height: 128 };
+  const original = { top: 8, bottom: 8, left: 12, right: 12 };
+  assert.equal(draggedInset(image, shown, original, "left", 32, 0), 20);
+  assert.equal(draggedInset(image, shown, original, "right", 32, 0), 4);
+  assert.equal(draggedInset(image, shown, original, "bottom", 0, -24), 14);
+  assert.equal(draggedInset(image, shown, original, "top", 0, 320), 23);
+  assert.equal(draggedInset(image, shown, original, "right", -500, 0), 35);
+  assert.equal(draggedInset(image, shown, original, "left", -500, 0), 0);
+  assert.equal(draggedInset(image, shown, original, "top", 2, 6), 10);
+  assert.deepEqual(original, { top: 8, bottom: 8, left: 12, right: 12 });
 });

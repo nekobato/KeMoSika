@@ -160,7 +160,7 @@ function assertKeyImages(
 }
 
 /** Validate appearance data from IPC and imported archives before rendering. */
-function assertKeyAppearance(value: unknown, fieldName: string): void {
+export function assertKeyAppearance(value: unknown, fieldName: string): void {
   if (value === undefined) return;
   assertPayload(isRecord(value), `${fieldName} must be an object`);
   assertPayload(value.type === "standard" || value.type === "image", `${fieldName}.type must be standard or image`);

@@ -59,7 +59,8 @@ export const usePointerDrag = () => {
       stop();
     }, options);
     window.addEventListener("pointercancel", stop, options);
-    window.addEventListener("blur", stop, options);
+    // 子の入力欄からハンドルにフォーカスが移ったときはドラッグを中断しない。
+    window.addEventListener("blur", stop, { signal: tracking.signal });
     window.addEventListener("keydown", event => {
       if (event.key !== "Escape") return;
       event.preventDefault();

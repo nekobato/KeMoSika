@@ -1,4 +1,5 @@
 import type { LayoutData, LayoutItemImage } from "./types";
+import type { KeyStyle } from "./keyStyles";
 import type { VisualizerInputEvent } from "./input";
 
 export type AppSettings = {
@@ -14,6 +15,12 @@ export type ConfigData = {
   layouts: LayoutData[];
   images: LayoutItemImage[];
 };
+
+export type StyleCreation = { style: KeyStyle; automatic: boolean };
+export type StyleImport = { fileName: string; buffer: ArrayBuffer; name?: string };
+export type StyleRegistration =
+  | { kind: "saved"; style: KeyStyle; images: LayoutItemImage[] }
+  | { kind: "conflict"; style: KeyStyle; preview?: Record<string, string> };
 
 export type ImageSaveBufferInput = {
   label?: string;
@@ -109,6 +116,12 @@ export type DisplayStatus = {
 };
 
 export type AppApi = {
+  listStyles: () => Promise<KeyStyle[]>;
+  createPressed: (imageId: string) => Promise<LayoutItemImage>;
+  previewPressed: (imageId: string) => Promise<string>;
+  saveStyle: (input: StyleCreation) => Promise<StyleRegistration>;
+  importStyle: (input: StyleImport) => Promise<StyleRegistration>;
+  exportStyle: (id: string) => Promise<LayoutExportResult>;
   /** 編集中の窓を閉じる前に保存の完了を待つ。 */
   guardEditorClose: (enabled: boolean) => Promise<void>;
   onEditorCloseRequest: (listener: () => void) => () => void;

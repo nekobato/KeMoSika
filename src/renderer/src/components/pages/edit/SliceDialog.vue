@@ -1,8 +1,8 @@
 <script setup lang="ts">
 /** 元の画像の px で四隅の固定範囲を決め、細いキーと横長のキーを比較する。 */
-import { computed, ref } from "vue";
+import { ref } from "vue";
 import type { KeyboardKeyData, KeyboardKeyImageState, NineSliceInsets } from "@shared/types";
-import { getStoredImageSource } from "@shared/imageAssets";
+import SliceGuides from "./SliceGuides.vue";
 import { clampNineSliceInsets, initialInsets, insetLimit, type ImageDimensions } from "@shared/keyAppearance";
 import { itemName } from "@/composables/edit/selection";
 import { imageTitles } from "@/composables/edit/imageRequest";
@@ -19,23 +19,10 @@ const dimensions = ref<ImageDimensions>();
 const edges = ref<NineSliceInsets>();
 const error = ref(false);
 const fields = [["top", "上"], ["right", "右"], ["bottom", "下"], ["left", "左"]] as const;
-const frame = computed(() => {
-  if (!dimensions.value || !edges.value) return {};
-  const { width, height } = dimensions.value;
-  const zoom = 156 / Math.max(width, height);
-  return {
-    width: width * zoom + "px", height: height * zoom + "px",
-    "--top": edges.value.top / height * 100 + "%", "--bottom": edges.value.bottom / height * 100 + "%",
-    "--left": edges.value.left / width * 100 + "%", "--right": edges.value.right / width * 100 + "%"
-  };
-});
-
-/** 反映前の上限を画像本来の寸法だけから計算する。 */
-const load = (event: Event) => {
-  const { naturalWidth: width, naturalHeight: height } = event.target as HTMLImageElement;
-  if (!width || !height) { error.value = true; return; }
-  dimensions.value = { width, height };
-  edges.value = initial ? clampNineSliceInsets(initial, dimensions.value) : initialInsets(dimensions.value);
+/** 元画像の寸法に合わせて有効な初期値を設定する。 */
+const load = (size: ImageDimensions) => {
+  dimensions.value = size;
+  edges.value = initial ? clampNineSliceInsets(initial, size) : initialInsets(size);
 };
 
 /** 1辺が増えても、向かい側の値は維持する。 */
@@ -66,12 +53,7 @@ const reset = () => {
           <small v-if="dimensions">{{ dimensions.width }} × {{ dimensions.height }} px</small>
         </div>
         <div class="samples">
-          <div class="source" :style="frame">
-            <img :src="getStoredImageSource(imageId)" alt="元の画像" draggable="false" @load="load" @error="error = true" />
-            <template v-if="enabled && dimensions">
-              <i v-for="[side] in fields" :key="side" :class="side" />
-            </template>
-          </div>
+          <SliceGuides :image-id="imageId" :enabled="enabled" :edges="edges" @ready="load" @error="error = true" @adjust="adjust" />
           <div class="result" inert>
             <div v-for="size in [64, 200]" :key="size" :style="{ width: size + 'px' }">
               <KeyboardButton :key-data="sample(size)" :is-down="state === 'keyActive'" />
@@ -96,17 +78,7 @@ const reset = () => {
 
 <style scoped lang="scss">
 .toggle { display: flex; align-items: center; justify-content: space-between; }
-.samples { display: grid; grid-template-columns: 1fr 1fr; place-items: center; height: 192px; border-radius: 12px; background: var(--paper); }
-.source {
-  position: relative; width: 156px; height: 156px;
-  background: repeating-conic-gradient(#e7edf6 0 25%, white 0 50%) 0/16px 16px;
-  img { width: 100%; height: 100%; pointer-events: none; }
-  i { position: absolute; background: var(--accent); box-shadow: 0 0 1px white; }
-  .top, .bottom { left: -8px; right: -8px; height: 1px; }
-  .left, .right { top: -8px; bottom: -8px; width: 1px; }
-  .top { top: var(--top); } .bottom { bottom: var(--bottom); }
-  .left { left: var(--left); } .right { right: var(--right); }
-}
+.samples { display: grid; grid-template-columns: 1fr 1fr; place-items: center; min-height: 204px; border-radius: 12px; background: var(--paper); }
 .result { display: grid; justify-items: center; gap: 12px; }
 .result > div { position: relative; height: 64px; }
 .fields {
