@@ -1,7 +1,11 @@
 <script setup lang="ts">
 import type { LayoutItemData } from "@shared/types";
 import { Icon } from "@iconify/vue";
-import { computed, ref } from "vue";
+import { computed, ref, watch } from "vue";
+import { usePointerDrag } from "@/composables/edit/usePointerDrag";
+import { layerHints, itemName } from "@/composables/edit/selection";
+import ItemThumbnail from "./ItemThumbnail.vue";
+import StudioIcon from "./StudioIcon.vue";
 import {
   getLayerItemLabel,
   getLayerItems,
@@ -10,7 +14,8 @@ import {
   type LayerSelectionRequest,
 } from "@/utils/layerOrder";
 
-const { items, selectedItemIds, hiddenItemIds } = defineProps<{
+const { items, selectedItemIds, hiddenItemIds, modern } = defineProps<{
+  modern?: boolean;
   items: LayoutItemData[];
   selectedItemIds: string[];
   hiddenItemIds: string[];
@@ -21,6 +26,19 @@ const emit = defineEmits<{
   select: [request: LayerSelectionRequest];
   toggleVisibility: [itemId: string];
 }>();
+
+const drag = usePointerDrag();
+const hints = computed(() => layerHints(items));
+const list = ref<HTMLElement>();
+
+/** キャンバスで選んだ行を一覧内に表示し、詳細のスクロール位置は保持する。 */
+watch([() => selectedItemIds, list], ([ids, element], previous) => {
+  const target = ids.find(id => !previous?.[0]?.includes(id)) ?? ids[0];
+  if (!modern || !element || !target) return;
+  const row = Array.from(element.querySelectorAll<HTMLElement>("[data-item-id]"))
+    .find(node => node.dataset.itemId === target);
+  row?.scrollIntoView({ block: "nearest" });
+}, { flush: "post" });
 
 const draggingItemIds = ref<string[]>([]);
 const dropTargetId = ref<string>();
@@ -45,14 +63,20 @@ const onSelect = (itemId: string, event: MouseEvent): void => {
   });
 };
 
-const onDragStart = (event: DragEvent, itemId: string): void => {
+/** 未選択行はその行だけを、選択済みの行はまとめて移す。 */
+const beginDrag = (itemId: string) => {
   const isSelected = selectedItemIdSet.value.has(itemId);
   draggingItemIds.value = isSelected ? [...selectedItemIds] : [itemId];
 
   if (!isSelected) {
     emit("select", { itemId, additive: false, range: false });
   }
+};
 
+/** 従来のレイヤー一覧からのドラッグ。 */
+const onDragStart = (event: DragEvent, itemId: string): void => {
+  if (modern) return;
+  beginDrag(itemId);
   if (event.dataTransfer) {
     event.dataTransfer.effectAllowed = "move";
     event.dataTransfer.setData("text/plain", itemId);
@@ -64,6 +88,7 @@ const onDragOver = (event: DragEvent, itemId: string): void => {
     draggingItemIds.value.length === 0 ||
     draggingItemIdSet.value.has(itemId)
   ) {
+    dropTargetId.value = undefined;
     return;
   }
 
@@ -91,6 +116,12 @@ const onDrop = (event: DragEvent, itemId: string): void => {
   }
 
   event.preventDefault();
+  commitDrop(itemId);
+};
+
+/** 有効な挿入線を確定する。 */
+const commitDrop = (itemId: string) => {
+  if (!dropPosition.value) return;
   const reorderedItems = moveLayerItems(
     items,
     draggingItemIds.value,
@@ -110,10 +141,37 @@ const onDrop = (event: DragEvent, itemId: string): void => {
 
   clearDragState();
 };
+/** 反転した表示順の行をヒットテストする。選択中の行自体は挿入先から除く。 */
+const startPointerDrag = (event: PointerEvent, itemId: string) => {
+  if (!modern || (event.target instanceof Element && event.target.closest(".visibility-button"))) return;
+  drag.start(event, {
+    move: (pointer, first) => {
+      if (first) beginDrag(itemId);
+      const container = list.value;
+      if (!container) return;
+      const bounds = container.getBoundingClientRect();
+      if (pointer.clientY < bounds.top + 16) container.scrollTop -= 12;
+      else if (pointer.clientY > bounds.bottom - 16) container.scrollTop += 12;
+      const row = document.elementFromPoint(pointer.clientX, pointer.clientY)?.closest<HTMLElement>("[data-item-id]");
+      const id = row?.dataset.itemId;
+      if (!row || !id || !container.contains(row) || draggingItemIdSet.value.has(id)) {
+        dropTargetId.value = undefined;
+        return;
+      }
+      const rect = row.getBoundingClientRect();
+      dropTargetId.value = id;
+      dropPosition.value = pointer.clientY < rect.y + rect.height / 2 ? "before" : "after";
+    },
+    finish: () => {
+      if (dropTargetId.value) commitDrop(dropTargetId.value);
+    },
+    cancel: clearDragState
+  });
+};
 </script>
 
 <template>
-  <div class="layer-panel" data-testid="layer-panel">
+  <div ref="list" class="layer-panel" :class="{ modern }" data-testid="layer-panel">
     <ul v-if="layerItems.length" class="layer-list" role="list">
       <li
         v-for="item in layerItems"
@@ -129,19 +187,28 @@ const onDrop = (event: DragEvent, itemId: string): void => {
           'is-drop-after':
             dropTargetId === item.id && dropPosition === 'after',
         }"
-        draggable="true"
+        :draggable="!modern"
+        @pointerdown="startPointerDrag($event, item.id)"
+        @click.capture="drag.guardClick"
         @dragstart="onDragStart($event, item.id)"
         @dragover="onDragOver($event, item.id)"
         @drop="onDrop($event, item.id)"
         @dragend="clearDragState"
       >
-        <span class="drag-handle" aria-hidden="true">⠿</span>
+        <StudioIcon v-if="modern" name="dragDots" />
+        <span v-else class="drag-handle" aria-hidden="true">⠿</span>
         <button
           class="layer-select"
           type="button"
           :aria-pressed="selectedItemIdSet.has(item.id)"
           @click="onSelect(item.id, $event)"
         >
+          <template v-if="modern">
+            <ItemThumbnail :item="item" />
+            <span class="item-label" :title="itemName(item)">{{ itemName(item) }}</span>
+            <span class="item-meta" :title="hints.get(item.id)">{{ hints.get(item.id) }}</span>
+          </template>
+          <template v-else>
           <img v-if="item.type === 'mouse'" src="@/assets/inspector/mouseMuted.svg?url" alt="" />
           <img v-else-if="selectedItemIdSet.has(item.id)" src="@/assets/inspector/keySelected.svg?url" alt="" />
           <img v-else src="@/assets/inspector/keyMuted.svg?url" alt="" />
@@ -149,6 +216,7 @@ const onDrop = (event: DragEvent, itemId: string): void => {
             <span class="item-label" :title="getLayerItemLabel(item)">{{ getLayerItemLabel(item) }}</span>
             <span class="item-meta">{{ item.width }} × {{ item.height }}</span>
           </span>
+          </template>
         </button>
         <button
           class="visibility-button"
@@ -162,7 +230,8 @@ const onDrop = (event: DragEvent, itemId: string): void => {
           @click.stop="emit('toggleVisibility', item.id)"
           @dragstart.prevent.stop
         >
-          <Icon v-if="hiddenItemIdSet.has(item.id)" icon="mingcute:eye-close-line" aria-hidden="true" />
+          <StudioIcon v-if="modern" :name="hiddenItemIdSet.has(item.id) ? 'reveal' : 'visible'" />
+          <Icon v-else-if="hiddenItemIdSet.has(item.id)" icon="mingcute:eye-close-line" aria-hidden="true" />
           <img v-else src="@/assets/inspector/eye.svg?url" alt="" />
         </button>
       </li>
@@ -262,5 +331,25 @@ const onDrop = (event: DragEvent, itemId: string): void => {
   color: #929ca3;
   font-size: 12px;
   text-align: center;
+}
+.modern {
+  --kmsk-selection: var(--soft);
+  --kmsk-accent: var(--accent);
+  --panel-muted: var(--muted);
+  scrollbar-width: thin;
+  padding-right: 4px;
+  .layer-item {
+    touch-action: none;
+    height: 36px; grid-template-columns: 24px minmax(0, 1fr) 36px; padding: 0; border-radius: 8px; gap: 4px;
+    &:not(.is-selected):hover { background: var(--paper); }
+    &.is-selected .item-label { color: var(--accent); font-weight: 700; }
+    &.is-drop-before::before, &.is-drop-after::after { box-shadow: none; pointer-events: none; }
+  }
+  .layer-select { cursor: grab; font-size: 14px; & > * { pointer-events: none; } }
+  .item-meta { max-width: 55%; text-overflow: ellipsis; overflow: hidden; white-space: nowrap; font-size: 12px; }
+  .visibility-button {
+    width: 36px; height: 36px; cursor: pointer;
+    &:hover { background: #2856d512; }
+  }
 }
 </style>

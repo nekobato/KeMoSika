@@ -1,5 +1,6 @@
 /** エディタの選択とクリップボードに対してキーボード操作を行う。 */
-import { position } from "./geometry";
+import { shiftItems } from "./selection";
+import { ref } from "vue";
 import { useStore } from "@/store";
 import { nanoid } from "nanoid/non-secure";
 import type { Ref } from "vue";
@@ -9,6 +10,7 @@ import { createItemClipboard } from "./itemClipboard";
 /** クリップボードを編集画面の生存期間に限定する。 */
 export const useEditItemByKey = () => {
   const store = useStore();
+  const canPaste = ref(false);
   const clipboard = createItemClipboard({
     createId: (type) => `${type}-${nanoid()}`
   });
@@ -43,7 +45,10 @@ export const useEditItemByKey = () => {
         .map((index) => activeLayout.keys[index])
         .filter((item): item is LayoutItemData => Boolean(item));
 
-      if (selectedItems.length > 0) clipboard.copy(selectedItems);
+      if (selectedItems.length > 0) {
+        clipboard.copy(selectedItems);
+        canPaste.value = true;
+      }
       return {};
     }
 
@@ -56,7 +61,7 @@ export const useEditItemByKey = () => {
       if (pastedItems.length === 0) return {};
 
       const firstPastedIndex = activeLayout.keys.length;
-      void store.addItems(activeLayout.id, pastedItems);
+      if (!store.addItems(activeLayout.id, pastedItems)) return {};
       activeKeys.value = pastedItems.map(
         (_, index) => firstPastedIndex + index
       );
@@ -77,7 +82,6 @@ export const useEditItemByKey = () => {
     // ボタンと同じ可否判定・復元・保存処理を通す。
     if (commandKey === "z" && hasCommandModifier) {
       if (!(shiftKey ? store.redo() : store.undo())) return {};
-      activeKeys.value = [];
       return { shouldUpdateRect: true };
     }
 
@@ -87,13 +91,8 @@ export const useEditItemByKey = () => {
       if (!layout) return {};
       const axis = key === "ArrowUp" || key === "ArrowDown" ? "y" : "x";
       const move = (key === "ArrowUp" || key === "ArrowLeft" ? -1 : 1) * (shiftKey ? 10 : 1);
-      for (const index of selectedIndexes) {
-        const item = layout.keys[index];
-        if (!item) continue;
-        const next = position(item[axis] + move);
-        if (item[axis] !== next) shouldUpdateRect = true;
-        item[axis] = next;
-      }
+      const selected = selectedIndexes.map(index => layout.keys[index]).filter(Boolean);
+      shouldUpdateRect = shiftItems(selected, axis, move);
       if (shouldUpdateRect) void store.commitEdits(layout.id);
     }
 
@@ -101,6 +100,6 @@ export const useEditItemByKey = () => {
   };
 
   return {
-    updateItemByKey
+    updateItemByKey, canPaste
   };
 };
