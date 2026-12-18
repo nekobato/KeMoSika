@@ -39,6 +39,13 @@ const onPayload = <T>(event: string, callback: (payload: T) => void): void => {
 };
 
 contextBridge.exposeInMainWorld("kemosikaApi", {
+  guardEditorClose: enabled => invoke<void>("editor:guard-close", enabled),
+  confirmEditorClose: allow => invoke<void>("editor:confirm-close", allow),
+  onEditorCloseRequest: listener => {
+    const handle = () => listener();
+    ipcRenderer.on("editor:request-close", handle);
+    return () => ipcRenderer.removeListener("editor:request-close", handle);
+  },
   getAppInfo: async () => await invoke<AppInfo>("app:get-info"),
   openRepository: async () => await invoke<void>("app:open-repository"),
   getAppSettings: async () => await invoke<AppSettings>("settings:get"),

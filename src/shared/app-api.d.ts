@@ -108,6 +108,10 @@ export type DisplayStatus = {
 };
 
 export type AppApi = {
+  /** 編集中の窓を閉じる前に保存の完了を待つ。 */
+  guardEditorClose: (enabled: boolean) => Promise<void>;
+  onEditorCloseRequest: (listener: () => void) => () => void;
+  confirmEditorClose: (allow: boolean) => Promise<void>;
   startBrowserDisplay: (options: DisplayStart) => Promise<DisplayStatus>;
   getBrowserDisplay: () => Promise<DisplayStatus>;
   renewBrowserPasscode: () => Promise<DisplayStatus>;

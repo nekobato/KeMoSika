@@ -151,6 +151,11 @@ const handleRendererInvoke = <T>(
 ): void => {
   ipcMain.handle(channel, async (event, payload) => {
     assertAllowedIpcSender(event);
+    if (channel.startsWith("editor:") &&
+        (!editorWindow || event.sender !== editorWindow.webContents ||
+         event.senderFrame !== editorWindow.webContents.mainFrame)) {
+      throw new Error("編集画面から操作してください。");
+    }
     if (channel.startsWith("browser-display:")) {
       // A final poll can arrive after before-quit has withdrawn the editor and server.
       if (quitting) return { networks: [] };
@@ -239,6 +244,10 @@ function setMenu() {
           type: "separator"
         },
         {
+          role: "close",
+          accelerator: "CmdOrCtrl+W"
+        },
+        {
           role: "quit"
         }
       ]
@@ -272,10 +281,33 @@ const browserDisplay = createBrowserDisplay({
   locks: keyboardLockStateTracker.snapshot
 });
 
+let guardClose = false;
+let closeRequest: "close" | "quit" | undefined;
+
+/** 保存結果を受け取るまで終了処理と外部表示の停止を遅らせる。 */
+const requestEditorClose = (intent: "close" | "quit"): boolean => {
+  const win = editorWindow;
+  if (!guardClose || !win || win.isDestroyed() || win.webContents.isCrashed()) return false;
+  if (!closeRequest) win.webContents.send("editor:request-close");
+  if (closeRequest !== "quit") closeRequest = intent;
+  return true;
+};
+
 /** Browser sharing must end even when the hidden visualizer keeps Electron alive. */
 const openEditor = (): BrowserWindow => {
   const win = createEditorWindow();
+  win.on("close", event => {
+    if (!quitting && requestEditorClose("close")) event.preventDefault();
+  });
+  win.webContents.on("did-start-navigation", details => {
+    if (details.isMainFrame && !details.isSameDocument) {
+      guardClose = false;
+      closeRequest = undefined;
+    }
+  });
   win.once("closed", () => {
+    guardClose = false;
+    closeRequest = undefined;
     browserDisplay.stop();
     inputLifecycle.release("manual");
     if (editorWindow === win) editorWindow = null;
@@ -297,7 +329,11 @@ app.on("activate", () => {
   }
 });
 
-app.on("before-quit", () => {
+app.on("before-quit", event => {
+  if (requestEditorClose("quit")) {
+    event.preventDefault();
+    return;
+  }
   quitting = true;
   browserDisplay.stop();
   inputLifecycle.shutdown();
@@ -335,6 +371,18 @@ app
     handleRendererInvoke("uiohook:stop", () => {
       inputLifecycle.release("manual");
       return true;
+    });
+
+    handleRendererInvoke("editor:guard-close", (_event, value) => {
+      guardClose = value === true;
+    });
+    handleRendererInvoke("editor:confirm-close", (_event, allow) => {
+      const intent = closeRequest;
+      closeRequest = undefined;
+      if (allow !== true || !intent) return;
+      guardClose = false;
+      if (intent === "quit") app.quit();
+      else editorWindow?.close();
     });
 
     handleRendererInvoke("config:get", async () => {

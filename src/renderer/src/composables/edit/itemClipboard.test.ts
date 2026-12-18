@@ -159,3 +159,20 @@ test("returns no items before anything has been copied", () => {
 
   assert.deepEqual(clipboard.paste(), []);
 });
+
+test("C08: the source, clipboard and copies have independent nine-slice edges", () => {
+  const key = createKey({ appearance: { type: "image", nineSlice: {
+    keyDefault: { top: 4, right: 5, bottom: 6, left: 7 }
+  } } });
+  const clipboard = createItemClipboard({ createId: createSequentialId() });
+  clipboard.copy([key]);
+  key.appearance!.nineSlice!.keyDefault!.left = 11;
+  const [first] = clipboard.paste();
+  assert.ok(first.type === "key");
+  assert.equal(first.appearance?.nineSlice?.keyDefault?.left, 7);
+  first.appearance!.nineSlice!.keyDefault!.left = 8;
+  const [second] = clipboard.paste();
+  assert.ok(second.type === "key");
+  assert.equal(second.appearance?.nineSlice?.keyDefault?.left, 7);
+  assert.equal(key.appearance?.nineSlice?.keyDefault?.left, 11);
+});
