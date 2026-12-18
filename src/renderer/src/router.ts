@@ -17,6 +17,11 @@ const routes = [
     component: () => import("./pages/edit.vue")
   },
   {
+    path: "/studio/:layoutId",
+    name: "Studio",
+    component: () => import("./pages/edit.vue")
+  },
+  {
     path: "/image",
     name: "Image",
     component: () => import("./pages/image.vue")

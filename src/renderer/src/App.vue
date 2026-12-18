@@ -4,6 +4,7 @@ import { computed, onBeforeMount, onMounted, ref } from "vue";
 import { RouterView, useRouter } from "vue-router";
 import { useStore } from "./store";
 
+const previewEditor = useStorage("editor-preview", false);
 const savedTheme = useStorage("theme", undefined);
 const preferredColor = usePreferredColorScheme();
 
@@ -21,7 +22,7 @@ const ready = ref(false);
 onBeforeMount(async () => {
   await router.isReady();
   await store.init();
-  if (!store.layouts.length && !router.currentRoute.value.path.startsWith("/visualizer")) {
+  if (!store.layouts.length && !previewEditor.value && router.currentRoute.value.name === "Index") {
     await store.addLayout();
   }
   ready.value = true;
