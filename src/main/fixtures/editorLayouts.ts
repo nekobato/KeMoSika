@@ -4,7 +4,7 @@ import type { KeyboardKeyData, LayoutData, MouseData } from "../../shared/types"
 /** 画面01の座標を持つキーを作り、呼び出しごとに独立した設定を返す。 */
 const key = (code: string, x: number, y: number, width = 80): KeyboardKeyData => ({
   id: "key-" + code, type: "key", x, y, width, height: 80, rotation: 0,
-  codeMap: [code], activationMode: "any", shadow: true,
+  codeMap: [code === "space" ? "Space" : code], activationMode: "any", shadow: true,
   appearance: { type: "standard" },
   images: { keyDefault: "", keyActive: "", keyLocked: "" },
   text: {

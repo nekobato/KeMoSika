@@ -1,3 +1,18 @@
+/** 左右別のキーと、既存レイアウトで左右共通の割り当てに使うコード。 */
+export const modifierAliases: ReadonlyMap<string, string> = new Map([
+  ["ControlLeft", "control"],
+  ["ControlRight", "control"],
+  ["ShiftLeft", "shift"],
+  ["ShiftRight", "shift"],
+  ["AltLeft", "alt"],
+  ["AltRight", "alt"],
+  ["MetaLeft", "meta"],
+  ["MetaRight", "meta"],
+]);
+
+/** 保存済みの表記ゆれを実入力と照合するときだけ統一する。 */
+export const matchCode = (code: string): string => code === "space" ? "Space" : code;
+
 const domKeyboardCodeMap: Readonly<Record<string, string>> = {
   Escape: "escape",
   Backquote: "`",
@@ -18,14 +33,6 @@ const domKeyboardCodeMap: Readonly<Record<string, string>> = {
   CapsLock: "capslock",
   NumLock: "numlock",
   ScrollLock: "scrolllock",
-  ControlLeft: "control",
-  ControlRight: "control",
-  ShiftLeft: "shift",
-  ShiftRight: "shift",
-  AltLeft: "alt",
-  AltRight: "alt",
-  MetaLeft: "meta",
-  MetaRight: "meta",
   ArrowLeft: "left",
   ArrowUp: "up",
   ArrowRight: "right",
@@ -47,6 +54,8 @@ const domKeyboardCodeMap: Readonly<Record<string, string>> = {
 
 /** Converts a DOM physical-key code into the visualizer's stored input code. */
 export const keyboardCodeToInputCode = (code: string): string => {
+  if (modifierAliases.has(code)) return code;
+
   const letter = /^Key([A-Z])$/.exec(code)?.[1];
   if (letter) return letter;
 
@@ -93,7 +102,7 @@ export const keyCodeMap: Readonly<Partial<Record<number, string>>> = {
   26: "[",
   27: "]",
   28: "enter",
-  29: "control",
+  29: "ControlLeft",
   30: "A",
   31: "S",
   32: "D",
@@ -106,7 +115,7 @@ export const keyCodeMap: Readonly<Partial<Record<number, string>>> = {
   39: ";",
   40: "'",
   41: "`",
-  42: "shift",
+  42: "ShiftLeft",
   43: "\\",
   44: "Z",
   45: "X",
@@ -118,9 +127,9 @@ export const keyCodeMap: Readonly<Partial<Record<number, string>>> = {
   51: ",",
   52: ".",
   53: "/",
-  54: "shift",
+  54: "ShiftRight",
   55: "*",
-  56: "alt",
+  56: "AltLeft",
   57: "Space",
   58: "capslock",
   59: "f1",
@@ -163,18 +172,18 @@ export const keyCodeMap: Readonly<Partial<Record<number, string>>> = {
   106: "f23",
   107: "f24",
   3612: "numpadenter",
-  3613: "control",
+  3613: "ControlRight",
   3637: "/",
   3639: "sysrq",
-  3640: "alt",
+  3640: "AltRight",
   3655: "home",
   3657: "pageup",
   3663: "end",
   3665: "pagedown",
   3666: "insert",
   3667: "delete",
-  3675: "meta",
-  3676: "meta",
+  3675: "MetaLeft",
+  3676: "MetaRight",
   57416: "up",
   57419: "left",
   57421: "right",

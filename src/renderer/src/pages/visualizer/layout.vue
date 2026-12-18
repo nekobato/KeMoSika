@@ -4,7 +4,7 @@ import {
   getActiveKeyboardCodes,
   isKeyboardKeyActive
 } from "@/utils/keyActivation";
-import { computed, ref } from "vue";
+import { computed, onUnmounted, ref } from "vue";
 import { useStore } from "../../store";
 import KeyboardButton from "../../components/KeyboardButton.vue";
 import { useRoute } from "vue-router";
@@ -58,7 +58,7 @@ const downKeys = computed<string[]>(() =>
 const activeKeys = computed<string[]>(() =>
   getActiveKeyboardCodes(downKeys.value, keyboardLockState.value)
 );
-const shiftPressed = computed(() => downKeys.value.includes("shift"));
+const shiftPressed = computed(() => activeKeys.value.includes("shift"));
 const capsLockActive = computed(() => keyboardLockState.value.capsLock);
 
 const applyKeyboardLockState = (state: KeyboardLockState): void => {
@@ -67,7 +67,7 @@ const applyKeyboardLockState = (state: KeyboardLockState): void => {
   }
 };
 
-window.kemosikaApi.onKeyboardLockState(applyKeyboardLockState);
+const stopLocks = window.kemosikaApi.onKeyboardLockState(applyKeyboardLockState);
 void window.kemosikaApi
   .getKeyboardLockState()
   .then(applyKeyboardLockState)
@@ -75,7 +75,12 @@ void window.kemosikaApi
     console.error("keyboard lock-state fetch failed", error);
   });
 
-window.kemosikaApi.onInput((event) => {
+// 非表示中に離した入力は次の表示に持ち越さない。
+const stopStart = window.kemosikaApi.onVisualizerStart(() => {
+  downKeyCodes.value = [];
+  mouseButtons.value = [];
+});
+const stopInput = window.kemosikaApi.onInput((event) => {
   switch (event.kind) {
     case "key":
       if (event.action === "pressed") {
@@ -109,6 +114,12 @@ window.kemosikaApi.onInput((event) => {
       registerScrollDirection(event.direction);
       break;
   }
+});
+
+onUnmounted(() => {
+  stopInput();
+  stopLocks();
+  stopStart();
 });
 </script>
 

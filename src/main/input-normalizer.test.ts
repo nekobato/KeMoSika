@@ -2,12 +2,16 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   EventType,
+  UiohookKey,
   WheelDirection,
   type UiohookKeyboardEvent,
   type UiohookMouseEvent,
   type UiohookWheelEvent
 } from "uiohook-napi";
-import { normalizeVisualizerInput } from "./input-normalizer.ts";
+import {
+  createMacModifierNormalizer,
+  normalizeVisualizerInput
+} from "./input-normalizer.ts";
 
 const commonEvent = {
   time: 1,
@@ -71,6 +75,43 @@ test("normalizes keyboard press and release actions", () => {
     ),
     { kind: "key", action: "released", keycode: 30 }
   );
+});
+
+test("repairs the first release of paired macOS modifiers", () => {
+  const normalizer = createMacModifierNormalizer();
+  const pairs = [
+    [UiohookKey.Shift, UiohookKey.ShiftRight],
+    [UiohookKey.Meta, UiohookKey.MetaRight],
+    [UiohookKey.Ctrl, UiohookKey.CtrlRight],
+    [UiohookKey.Alt, UiohookKey.AltRight]
+  ];
+  for (const [left, right] of pairs) {
+    for (const [first, second] of [[left, right], [right, left]]) {
+      const press = { kind: "key", action: "pressed", keycode: first } as const;
+      const other = { ...press, keycode: second };
+      const release = { ...press, action: "released" } as const;
+      assert.deepEqual(normalizer.normalize(press), press);
+      assert.deepEqual(normalizer.normalize(other), other);
+      assert.deepEqual(normalizer.normalize(press), release);
+      assert.deepEqual(normalizer.normalize(press), press);
+      assert.deepEqual(normalizer.normalize(other), { ...other, action: "released" });
+      assert.deepEqual(normalizer.normalize(release), release);
+    }
+  }
+});
+
+test("preserves repeats and resets held modifiers between sessions", () => {
+  const normalizer = createMacModifierNormalizer();
+  const left = { kind: "key", action: "pressed", keycode: UiohookKey.Shift } as const;
+  const right = { ...left, keycode: UiohookKey.ShiftRight };
+  const meta = { ...left, keycode: UiohookKey.Meta };
+  const letter = { ...left, keycode: UiohookKey.A };
+  for (const key of [left, meta, left, right, letter, letter, meta]) {
+    assert.deepEqual(normalizer.normalize(key), key);
+  }
+  normalizer.reset();
+  assert.deepEqual(normalizer.normalize(right), right);
+  assert.deepEqual(normalizer.normalize(left), left);
 });
 
 test("normalizes supported mouse button transitions", () => {

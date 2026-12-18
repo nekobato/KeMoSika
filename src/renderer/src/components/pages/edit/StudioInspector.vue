@@ -1,13 +1,17 @@
 <script setup lang="ts">
 /** レイヤー選択と個別プロパティを併置し、互いに独立してスクロールする。 */
 import { computed, ref, watch } from "vue";
-import type { LayoutData, LayoutItemData } from "@shared/types";
+import type { LayoutData, LayoutItemData, KeyboardKeyData } from "@shared/types";
 import type { LayerSelectionRequest } from "@/utils/layerOrder";
 import { layerHints, itemName, movementKeys, selectionBounds, shiftItems, type Geometry } from "@/composables/edit/selection";
 import { useStore } from "@/store";
 import LayerPanel from "./LayerPanel.vue";
 import StudioIcon from "./StudioIcon.vue";
 import ItemThumbnail from "./ItemThumbnail.vue";
+import KeyBinding from "./KeyBinding.vue";
+import KeyLettering from "./KeyLettering.vue";
+import TextColor from "./TextColor.vue";
+import { recolor } from "@/composables/edit/keySettings";
 import PositionControls from "./PositionControls.vue";
 import GeometryFields from "./GeometryFields.vue";
 
@@ -28,9 +32,26 @@ const emit = defineEmits<{
   settings: [];
   background: [];
   refresh: [];
+  label: [draft?: KeyboardKeyData];
+  message: [value: string];
 }>();
 const store = useStore();
 const properties = ref<HTMLElement>();
+const keyTab = ref<"入力" | "文字" | "配置">("入力");
+const lettering = computed(() => props.selected.filter((item): item is KeyboardKeyData => item.type === "key" && !!item.text));
+
+/** レイアウトと個別対象が変わっていないときだけ確定する。 */
+const changeKey = (updated: KeyboardKeyData, message?: string) => {
+  if (props.detail?.id !== updated.id || !store.updateItem(props.layout.id, updated)) return;
+  if (message) emit("message", message);
+};
+
+/** 文字がある選択キーだけをまとめて変更し、1回で戻せるようにする。 */
+const changeColor = (color: string) => {
+  if (props.layout.id !== store.activeLayout?.id) return;
+  recolor(lettering.value, color);
+  if (store.commitEdits(props.layout.id)) emit("message", lettering.value.length + "個の文字色を変更しました");
+};
 const wasd = computed(() => movementKeys(props.layout.keys));
 const bounds = computed(() => selectionBounds(props.selected));
 const ids = computed(() => props.selected.map(item => item.id));
@@ -113,6 +134,7 @@ const move = (patch: Partial<Geometry>, save: boolean) => {
         <small>目のボタンは編集画面だけに反映されます。</small>
       </div>
       <div v-else-if="!detail" class="studio-group">
+        <TextColor v-if="lettering.length" :targets="lettering" @change="changeColor" />
         <div class="dimensions"><span>選択範囲</span><strong>{{ bounds.width }} × {{ bounds.height }} px</strong></div>
         <GeometryFields :value="{ x: bounds.x, y: bounds.y }" @preview="move($event, false)" @change="move($event, true)" />
         <small>枠をドラッグすると{{ selected.length }}個とも移動します。</small>
@@ -124,7 +146,19 @@ const move = (patch: Partial<Geometry>, save: boolean) => {
         <button class="studio-button framed" @click="emit('toggle', detail.id)"><StudioIcon name="reveal" />編集画面に再表示</button>
       </div>
       <div v-else :key="detail.id" class="studio-group">
-        <PositionControls :item="detail" @preview="move($event, false)" @change="move($event, true)" />
+        <template v-if="detail.type === 'key'">
+          <div class="studio-switch property-tabs">
+            <button v-for="tab in (['入力', '文字', '配置'] as const)" :key="tab" :aria-pressed="keyTab === tab" @click="keyTab = tab">{{ tab }}</button>
+          </div>
+          <KeyBinding v-if="keyTab === '入力'" :item="detail" @change="changeKey" @label="emit('label', $event)">
+            <GeometryFields :value="{ x: detail.x, y: detail.y }" @preview="move($event, false)" @change="move($event, true)" />
+            <button class="studio-button size" @click="keyTab = '配置'">サイズ<small>{{ detail.width }} × {{ detail.height }} px</small><StudioIcon name="right" /></button>
+          </KeyBinding>
+          <KeyLettering v-if="keyTab === '文字'" :item="detail" @change="changeKey" @preview="Object.assign(detail, $event)" />
+        </template>
+        <div v-show="detail.type !== 'key' || keyTab === '配置'">
+          <PositionControls :item="detail" @preview="move($event, false)" @change="move($event, true)" />
+        </div>
         <button v-if="!multiple && wasd.includes(detail.id)" class="studio-button framed" @click="emit('range', wasd)">WASD を選択</button>
       </div>
     </section>
@@ -150,6 +184,10 @@ const move = (patch: Partial<Geometry>, save: boolean) => {
   .badge { background: var(--soft); max-width: 56%; padding: 0 12px; min-height: 36px; }
   .studio-button span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .row small { white-space: nowrap; }
+  .property-tabs { position: sticky; top: 0; z-index: 2; }
+  .property-tabs button { min-height: 32px; }
+  .size { justify-content: space-between; padding-inline: 4px; color: var(--muted); }
+  .size small { margin-left: auto; color: var(--ink); }
   .dimensions { justify-content: space-between; color: var(--muted); }
 }
 </style>

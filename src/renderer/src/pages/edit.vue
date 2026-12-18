@@ -117,6 +117,7 @@ const layout = computed<LayoutData | undefined>(() =>
   store.$state.layouts.find((layout) => layout.id === route.params.layoutId),
 );
 const items = computed(() => (layout.value ? layout.value.keys : []));
+const labelDraft = ref<KeyboardKeyData>();
 const itemsCount = computed(() => (items.value ? items.value.length : 0));
 const {
   selectedItemIds, selectedItems, activeKeyIndexes, detail, detailId, hiddenItemIds, select, selectIds
@@ -675,7 +676,7 @@ const onDeleteLayout = async () => {
 
 /** 編集で扱うキーだけを引き受け、ウィンドウの終了や Tab 移動を妨げない。 */
 const onKeyDown = (e: KeyboardEvent) => {
-  if (showSave.value || showImageDialog.value || menu.value || actionsOpen.value ||
+  if (e.isComposing || labelDraft.value || showSave.value || showImageDialog.value || menu.value || actionsOpen.value ||
     document.querySelector(".editor-dialog, .el-popper:not([aria-hidden='true']) [role='listbox']")) return;
   if (isShortcutControlTarget(e.target) && !(modern && e.target instanceof HTMLElement &&
     e.target.closest("button") && !e.target.closest(".el-input, .el-popper"))) return;
@@ -686,7 +687,7 @@ const onKeyDown = (e: KeyboardEvent) => {
   }
   if (geometryChanged || firstPress) return;
 
-  if (e.isComposing || e.altKey) return;
+  if (e.altKey) return;
   const shortcut = e.metaKey || e.ctrlKey;
   if (shortcut
     ? !["c", "v", "z"].includes(e.key.toLowerCase())
@@ -933,7 +934,7 @@ onUnmounted(() => {
                   v-show="!isItemHidden(item.id)"
                   class="configurable"
                   :id="item.id"
-                  :key-data="item"
+                  :key-data="labelDraft?.id === item.id ? labelDraft : item"
                 />
                 <Mouse
                   v-else
@@ -1043,6 +1044,7 @@ onUnmounted(() => {
         @close="togglePanel" @actions="actionsOpen = true" @settings="menu = 'settings'"
         @select="onSelectLayerItem" @range="selectRange" @detail="detailId = $event"
         @toggle="onToggleLayerVisibility" @reorder="onReorderLayers" @refresh="updateSelectionFrame"
+        @label="labelDraft = $event" @message="notify($event, true, selectedItemIds)"
         @background="showTab('background')" />
     </template>
     <template #tray>

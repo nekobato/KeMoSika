@@ -1713,7 +1713,7 @@
     {
       "id": "ansi104-shift-left",
       "type": "key",
-      "codeMap": ["shift"],
+      "codeMap": ["ShiftLeft"],
       "width": 120,
       "height": 52,
       "x": 20,
@@ -1966,7 +1966,7 @@
     {
       "id": "ansi104-shift-right",
       "type": "key",
-      "codeMap": ["shift"],
+      "codeMap": ["ShiftRight"],
       "width": 150,
       "height": 52,
       "x": 740,
@@ -2104,7 +2104,7 @@
     {
       "id": "ansi104-ctrl-left",
       "type": "key",
-      "codeMap": ["control"],
+      "codeMap": ["ControlLeft"],
       "width": 70,
       "height": 52,
       "x": 20,
@@ -2127,7 +2127,7 @@
     {
       "id": "ansi104-win-left",
       "type": "key",
-      "codeMap": ["meta"],
+      "codeMap": ["MetaLeft"],
       "width": 70,
       "height": 52,
       "x": 100,
@@ -2150,7 +2150,7 @@
     {
       "id": "ansi104-alt-left",
       "type": "key",
-      "codeMap": ["alt"],
+      "codeMap": ["AltLeft"],
       "width": 70,
       "height": 52,
       "x": 180,
@@ -2196,7 +2196,7 @@
     {
       "id": "ansi104-alt-right",
       "type": "key",
-      "codeMap": ["alt"],
+      "codeMap": ["AltRight"],
       "width": 70,
       "height": 52,
       "x": 640,
@@ -2219,7 +2219,7 @@
     {
       "id": "ansi104-win-right",
       "type": "key",
-      "codeMap": ["meta"],
+      "codeMap": ["MetaRight"],
       "width": 70,
       "height": 52,
       "x": 720,
@@ -2265,7 +2265,7 @@
     {
       "id": "ansi104-ctrl-right",
       "type": "key",
-      "codeMap": ["control"],
+      "codeMap": ["ControlRight"],
       "width": 70,
       "height": 52,
       "x": 880,

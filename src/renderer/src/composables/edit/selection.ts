@@ -1,4 +1,5 @@
 /** レイヤーとキャンバスの選択、表示名、移動の規則。 */
+import { codeLabel } from "./keySettings.ts";
 import type { LayoutItemData } from "@shared/types";
 import type { LayerSelectionRequest } from "../../utils/layerOrder";
 
@@ -30,13 +31,13 @@ export const selectItem = (
 /** 文字なしや同名の行でも入力先を確認できる表記を使う。 */
 export const itemName = (item: LayoutItemData): string => {
   if (item.type === "mouse") return "マウス";
-  return item.text?.normalCharacter?.trim() || item.text?.character?.trim() || item.codeMap[0] || "未割り当て";
+  return (item.text?.character ?? item.text?.normalCharacter)?.trim() || codeLabel(item.codeMap[0] ?? "");
 };
 
 /** 入力コードを表示名とは独立した手がかりにする。 */
 export const assignment = (item: LayoutItemData): string => {
   if (item.type === "mouse") return "";
-  return item.codeMap.map(code => code === "space" ? "Space" : code).join(item.activationMode === "all" ? " + " : " / ") || "未割り当て";
+  return item.codeMap.map(codeLabel).join(item.activationMode === "all" ? " + " : " / ") || "未割り当て";
 };
 
 /** WASD の各入力が一意な場合だけ4個のショートカットを表示する。 */

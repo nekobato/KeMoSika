@@ -50,7 +50,7 @@ const jisEnter = createKeyboardKey(prefix, {
 });
 
 const aRow = createRow(prefix, 144, 20, [
-  key("control", "Ctrl", ["control"], 96),
+  key("control", "Ctrl", ["ControlLeft"], 96),
   key("a", "A", ["A"]),
   key("s", "S", ["S"]),
   key("d", "D", ["D"]),
@@ -66,7 +66,7 @@ const aRow = createRow(prefix, 144, 20, [
 ]);
 
 const zRow = createRow(prefix, 206, 20, [
-  key("shift-left", "Shift", ["shift"], 96),
+  key("shift-left", "Shift", ["ShiftLeft"], 96),
   key("backslash", "\\", ["\\"]),
   key("z", "Z", ["Z"]),
   key("x", "X", ["X"]),
@@ -79,17 +79,17 @@ const zRow = createRow(prefix, 206, 20, [
   key("period", ".", ["."]),
   key("slash", "/", ["/"]),
   key("ro", "ろ", ["/"]),
-  key("shift-right", "Shift", ["shift"], 112)
+  key("shift-right", "Shift", ["ShiftRight"], 112)
 ]);
 
 const bottomRow = createRow(prefix, 268, 20, [
-  key("meta-left", "Meta", ["meta"], 70),
-  key("alt-left", "Alt", ["alt"], 70),
+  key("meta-left", "Meta", ["MetaLeft"], 70),
+  key("alt-left", "Alt", ["AltLeft"], 70),
   key("muhenkan", "無変換", ["nonconvert"], 76),
   key("space", "Space", ["Space"], 250),
   key("henkan", "変換", ["convert"], 76),
   key("kana", "かな", ["kana"], 70),
-  key("alt-right", "Alt", ["alt"], 70),
+  key("alt-right", "Alt", ["AltRight"], 70),
   key("fn", "Fn", [], 70)
 ]);
 

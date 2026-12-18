@@ -1387,7 +1387,7 @@
       "id": "mba22-shift-left",
       "type": "key",
       "codeMap": [
-        "shift"
+        "ShiftLeft"
       ],
       "width": 120,
       "height": 52,
@@ -1662,7 +1662,7 @@
       "id": "mba22-shift-right",
       "type": "key",
       "codeMap": [
-        "shift"
+        "ShiftRight"
       ],
       "width": 140,
       "height": 52,
@@ -1712,7 +1712,7 @@
       "id": "mba22-ctrl-left",
       "type": "key",
       "codeMap": [
-        "control"
+        "ControlLeft"
       ],
       "width": 70,
       "height": 52,
@@ -1737,7 +1737,7 @@
       "id": "mba22-option-left",
       "type": "key",
       "codeMap": [
-        "alt"
+        "AltLeft"
       ],
       "width": 80,
       "height": 52,
@@ -1762,7 +1762,7 @@
       "id": "mba22-command-left",
       "type": "key",
       "codeMap": [
-        "control"
+        "MetaLeft"
       ],
       "width": 96,
       "height": 52,
@@ -1812,7 +1812,7 @@
       "id": "mba22-command-right",
       "type": "key",
       "codeMap": [
-        "control"
+        "MetaRight"
       ],
       "width": 96,
       "height": 52,
@@ -1837,7 +1837,7 @@
       "id": "mba22-option-right",
       "type": "key",
       "codeMap": [
-        "alt"
+        "AltRight"
       ],
       "width": 80,
       "height": 52,
