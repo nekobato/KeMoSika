@@ -4,6 +4,7 @@ import type {
   KeyboardKeyImageState,
   LayoutData,
   LayoutItemData,
+  LayoutItemImage,
   MouseData,
 } from "@shared/types";
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from "vue";
@@ -19,6 +20,7 @@ import Moveable, {
   OnRotateGroup,
 } from "vue3-moveable";
 import { resizeFromHandle, coordinateLimit, position, wrapRotation } from "@/composables/edit/geometry";
+import DecorationImage from "@/components/DecorationImage.vue";
 import KeyboardButton from "../components/KeyboardButton.vue";
 import ConfigLayout from "../components/layouts/ConfigLayout.vue";
 import LayerPanel from "../components/pages/edit/LayerPanel.vue";
@@ -62,6 +64,9 @@ import ImageTiles from "@/components/pages/edit/ImageTiles.vue";
 import ItemThumbnail from "@/components/pages/edit/ItemThumbnail.vue";
 import LayoutSample from "@/components/pages/edit/LayoutSample.vue";
 import { useStudioImages } from "@/composables/edit/useStudioImages";
+import { nanoid } from "nanoid/non-secure";
+import type { ImageDimensions } from "@shared/keyAppearance";
+import { createDecoration, decorationOrder, moveDecoration, trayImages, type DecorationDirection } from "@/composables/edit/decoration";
 import { withImage } from "@/composables/edit/imageRequest";
 import BackgroundTray from "@/components/pages/edit/BackgroundTray.vue";
 import PartsTray from "@/components/pages/edit/PartsTray.vue";
@@ -81,7 +86,9 @@ import { getLayerItemLabel, type LayerSelectionRequest } from "@/utils/layerOrde
 
 const route = useRoute();
 const store = useStore();
-const modern = route.name === "Studio";
+// 旧ホームからも飾りを全項目編集できる画面で開く。表示設定の既定値は変えない。
+const modern = route.name === "Studio" || store.layouts.some(data =>
+  data.id === route.params.layoutId && data.keys.some(item => item.type === "decoration"));
 const menu = ref<"menu" | "settings" | "shortcuts">();
 const panel = ref(false);
 const testing = ref(false);
@@ -153,6 +160,10 @@ const itemsCount = computed(() => (items.value ? items.value.length : 0));
 const {
   selectedItemIds, selectedItems, activeKeyIndexes, detail, detailId, hiddenItemIds, select, selectIds
 } = useEditSelection(items);
+const imagesInTray = computed(() => trayImages(store.images));
+const selectedDecoration = computed(() => selectedItems.value.length === 1 && detail.value?.type === "decoration"
+  && !hiddenItemIds.value.includes(detail.value.id) ? detail.value : undefined);
+const order = computed(() => selectedDecoration.value && decorationOrder(items.value, selectedDecoration.value));
 const selectedItemsCount = computed(() => selectedItems.value.length);
 /** 回転済みの外接矩形と中央線から、表示中の要素だけをガイドにする。 */
 const guides = computed(() => {
@@ -537,6 +548,32 @@ const insertionPoint = (pointer?: PointerEvent) => {
   return center;
 };
 
+/** 画像を明示的に置く操作だけを記録し、閲覧や取り込み自体は履歴に含めない。 */
+const placeDecoration = (image: LayoutItemImage, size: ImageDimensions, pointer?: PointerEvent) => {
+  const data = layout.value;
+  if (!data || testing.value || trial.value || recording.value || request.value) return;
+  const center = insertionPoint(pointer);
+  if (!center || !store.images.some(row => row.id === image.id)) return;
+  if (pointer && (center.x < 0 || center.y < 0 || center.x > data.width || center.y > data.height)) {
+    notify("配信範囲の中で画像を離してください。", false);
+    return;
+  }
+  const art = createDecoration(data, image, size, center, "decoration-" + nanoid());
+  if (!pointer) void closeLibrary();
+  insertParts([art], "飾りを追加しました");
+};
+
+/** 個別編集中の飾り1件だけを移す。前後のレイヤーや選択を維持する。 */
+const changeDepth = (direction: DecorationDirection) => {
+  const data = layout.value;
+  const item = detail.value;
+  if (!data || item?.type !== "decoration" || hiddenItemIds.value.includes(item.id)) return;
+  if (!store.reorderItems(data.id, moveDecoration(data.keys, item, direction))) return;
+  const label = decorationOrder(data.keys, item).label;
+  notify(label + "に移動しました", true, selectedItemIds.value);
+  updateSelectionFrame();
+};
+
 /** 画面内の配信領域に空きがあるときだけ既存キーの隣に置く。 */
 const additions = (keys: KeyboardKeyData[], center: { x: number; y: number }, drop = false) => {
   const styled = keys.map(key => matchingCap(key, items.value).key);
@@ -843,7 +880,10 @@ const onDeleteLayout = async () => {
 
 /** 編集で扱うキーだけを引き受け、ウィンドウの終了や Tab 移動を妨げない。 */
 const onKeyDown = (e: KeyboardEvent) => {
-  if (e.isComposing || testing.value || recording.value || aligning.value || labelDraft.value || showSave.value || showImageDialog.value || menu.value || actionsOpen.value ||
+  // Esc でダイアログが先に消えても、キーが発生した時点の経路で判定する。
+  if (e.defaultPrevented || e.isComposing || testing.value || recording.value || aligning.value ||
+    labelDraft.value || showSave.value || showImageDialog.value || library.value || menu.value || actionsOpen.value ||
+    e.composedPath().some(node => node instanceof Element && node.matches(".el-overlay, [role='dialog'], [role='alertdialog'], .el-popper")) ||
     document.querySelector(".editor-dialog, .el-popper:not([aria-hidden='true']) [role='listbox']")) return;
   if (trial.value) {
     if (e.key === "Escape") finishTrial();
@@ -1117,6 +1157,13 @@ onUnmounted(() => {
                     : !!trialItems && showPressed && trialIds.includes(item.id)"
                   :key-data="labelDraft?.id === item.id ? labelDraft : item"
                 />
+                <DecorationImage
+                  v-else-if="item.type === 'decoration'"
+                  v-show="!isItemHidden(item.id)"
+                  class="configurable"
+                  :id="item.id"
+                  :item="item"
+                />
                 <Mouse
                   v-else
                   v-show="!isItemHidden(item.id)"
@@ -1174,7 +1221,12 @@ onUnmounted(() => {
             <StudioIcon name="multiple" />複数選択
           </button>
           <template v-else>
-            <strong>{{ selectedItemsCount > 1 ? selectedItemsCount + '個選択中' : itemName(selectedItems[0]) }}</strong>
+            <template v-if="selectedDecoration && !panel">
+              <button class="studio-button" @click="openLibrary('decoration')">画像を変更</button>
+              <button v-if="order?.back" class="studio-button" @click="changeDepth('back')"><StudioIcon name="layers" />背面へ</button>
+              <button v-else-if="order?.front" class="studio-button" @click="changeDepth('front')"><StudioIcon name="layers" />前面へ</button>
+            </template>
+            <strong v-else>{{ selectedItemsCount > 1 ? selectedItemsCount + '個選択中' : itemName(selectedItems[0]) }}</strong>
             <button v-if="!panel" class="studio-button" @click="togglePanel">プロパティ</button>
             <button v-if="selectedItemsCount > 1" class="studio-button compact" title="整列と間隔" aria-label="整列と間隔" @click="aligning = true">
               <StudioIcon name="barAlign" />
@@ -1227,7 +1279,7 @@ onUnmounted(() => {
       <StudioInspector v-if="layout" :layout="layout" :selected="selectedItems" :hidden="hiddenItemIds" :detail="detail"
         @close="togglePanel" @align="aligning = true" @actions="actionsOpen = true" @settings="menu = 'settings'"
         @select="onSelectLayerItem" @range="selectRange" @detail="detailId = $event"
-        @toggle="onToggleLayerVisibility" @reorder="onReorderLayers" @refresh="updateSelectionFrame"
+        @toggle="onToggleLayerVisibility" @reorder="onReorderLayers" @move-decoration="changeDepth" @refresh="updateSelectionFrame"
         @image="openLibrary" @label="labelDraft = $event" @message="notify($event, true, selectedItemIds)"
         @background="showTab('background')" @styles="showTab('styles')" />
     </template>
@@ -1250,14 +1302,17 @@ onUnmounted(() => {
           <button class="studio-button framed" @click="finishTrial">取消</button>
           <button class="studio-button primary" :disabled="!trialValid || !candidate" @click="applyTrial">{{ trialIds.length }}個に適用</button>
         </template>
+        <button v-if="!trial && !collapsed && tray === 'images'" class="studio-button framed import-images" @click="openLibrary()">
+          <StudioIcon name="plus" />取り込む
+        </button>
         <button class="studio-button compact collapse" :aria-label="collapsed ? 'トレイを開く' : 'トレイを閉じる'"
           :aria-expanded="!collapsed" @click="fold"><StudioIcon name="collapse" /></button>
       </div>
       <div v-if="!recording && layout && !collapsed" class="tray-body">
         <StyleShelf v-if="trial" :current="candidate" :pressed="showPressed" @try="candidate = $event" @layouts="openLayoutImport" @press="showPressed = $event" />
         <div v-if="tray === 'images'" class="image-tray">
-          <button class="studio-button framed" @click="openLibrary()"><StudioIcon name="plus" />取り込む</button>
-          <ImageTiles v-if="store.images.length" tray :images="store.images" @choose="openLibrary(undefined, $event)" />
+          <ImageTiles v-if="store.images.length" tray :images="imagesInTray" :active="selectedDecoration?.image"
+            @choose="openLibrary(undefined, $event)" @place="placeDecoration" />
           <small v-else>ライブラリに画像がありません。</small>
         </div>
         <PartsTray v-if="tray === 'parts'" @place="placePart" @record="startRecording" />
@@ -1348,7 +1403,7 @@ onUnmounted(() => {
   </component>
   <InputTest v-if="testing && layout" :layout="layout" from-editor @close="endTest" @done="testing = false; done()" />
   <ImageLibrary v-if="library && layout" :context="imageContext" :original="request?.original" :reset="request?.reset"
-    :browse="!request" :initial="library.input" :upload="library.upload" @close="closeLibrary" @choose="chooseAsset">
+    :browse="!request" :initial="library.input" :upload="library.upload" @close="closeLibrary" @choose="chooseAsset" @place="placeDecoration">
     <template v-if="request" #default="{ id }">
       <LayoutSample v-if="request.slot === 'background'" class="image-preview" :layout="{ ...layout, background: { ...layout.background, image: id } }" />
       <ItemThumbnail v-else-if="detail" :item="withImage(detail, request.slot, id)" :size="148"
@@ -1374,7 +1429,7 @@ onUnmounted(() => {
   </EditorDialog>
   <LayoutMenu v-if="menu && layout" :layout="layout" :start="menu" :await-save="awaitSave"
     @close="menu = undefined" @background="showTab('background')" @home="done" @save="menu = undefined; showSave = true" />
-  <SaveDialog v-if="showSave" :name="layout?.name" :failed="store.saveStatus === 'failed'"
+  <SaveDialog v-if="showSave" :name="layout?.name" :advice="store.saveAdvice" :failed="store.saveStatus === 'failed'"
     @cancel="cancelLeave" @retry="retrySave" />
 </template>
 
@@ -1461,12 +1516,18 @@ onUnmounted(() => {
       .scope span { max-width: 112px; }
     }
   }
+  .import-images { margin-left: auto; }
+  .import-images + .collapse { margin-left: 0; }
+  @media (max-width: 1120px) {
+    &:has(.import-images) { padding-inline: 12px; gap: 4px; }
+    &:has(.import-images) .studio-button:not(.compact) { font-size: 14px; padding-inline: 8px; }
+  }
   .collapse { margin-left: auto; &[aria-expanded=false] img { transform: rotate(180deg); } }
 }
 /* キャンバス単位で合成してから縮小し、四辺の継ぎ目に下地が透けるのを防ぐ。 */
 .container.reduced:has(:deep(.is-sliced)) { will-change: transform; }
 .configurable.trying { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 14px; }
-.image-tray { display: flex; align-items: center; gap: 8px; padding-left: 20px; min-height: 120px; }
+.image-tray { display: flex; align-items: center; gap: 8px; min-height: 120px; }
 .image-tray small { color: var(--muted); }
 .image-preview { width: 100%; height: 100%; }
 .tray-body { min-width: 0; }

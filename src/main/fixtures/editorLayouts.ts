@@ -1,5 +1,5 @@
 /** 編集画面・ファイル入出力・配信の比較に共用する、検証専用のレイアウト。 */
-import type { KeyboardKeyData, LayoutData, MouseData } from "../../shared/types";
+import type { DecorationData, KeyboardKeyData, LayoutData, MouseData } from "../../shared/types";
 
 /** 画面01の座標を持つキーを作り、呼び出しごとに独立した設定を返す。 */
 const key = (code: string, x: number, y: number, width = 80): KeyboardKeyData => ({
@@ -75,4 +75,19 @@ export const layeredLayout = (): LayoutData => {
     background: { color: "#263148", image: "default_key_normal" },
     keys: [old, rotated, plain, input]
   };
+};
+
+/** 画面41の Space に重なる画像。名前と参照先は配信に送らない。 */
+export const sampleDecoration = (): DecorationData => ({
+  type: "decoration", id: "decoration-private-id", name: "おやすみ", image: "private-image",
+  x: 554, y: 100, width: 108, height: 94, rotation: 0
+});
+
+/** 同じ画像をキーの前後に置いて識別子の再割り当てを検証する。 */
+export const decoratedLayout = (): LayoutData => {
+  const game = gameLayout();
+  const item = sampleDecoration();
+  game.keys.unshift({ ...item, id: "second-private-id", rotation: 16, x: 248 });
+  game.keys.splice(-1, 0, item);
+  return game;
 };

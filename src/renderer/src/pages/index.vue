@@ -5,6 +5,7 @@ import EditorHome from "@/components/pages/edit/EditorHome.vue";
 import { useStore } from "../store";
 import { Icon } from "@iconify/vue";
 import ConfigLayout from "@/components/layouts/ConfigLayout.vue";
+import DecorationImage from "@/components/DecorationImage.vue";
 import KeyboardButton from "@/components/KeyboardButton.vue";
 import type { LayoutData, LayoutItemData } from "@shared/types";
 import { useRoute, useRouter } from "vue-router";
@@ -62,6 +63,8 @@ const showExportErrorDialog = ref(false);
 const exportErrorMessage = ref("");
 const showImportDialog = ref(route.query.open === "layouts");
 const isImporting = ref(false);
+const importError = ref("");
+watch(showImportDialog, () => { importError.value = ""; });
 const isImportDragOver = ref(false);
 
 const folderIcons = {
@@ -277,10 +280,7 @@ const exportSelectedLayout = async () => {
       layoutId: selectedLayout.value.id,
     });
   } catch (error) {
-    exportErrorMessage.value =
-      error instanceof Error
-        ? error.message
-        : "レイアウトのエクスポートに失敗しました。";
+    exportErrorMessage.value = layoutFileError(error, "保存先のアクセス権と空き容量を確認してから書き出してください。");
     showExportErrorDialog.value = true;
   } finally {
     isExporting.value = false;
@@ -301,25 +301,26 @@ const isImportArchiveFileName = (fileName: string): boolean => {
 /**
  * Converts Electron IPC errors into concise message details.
  */
-const getImportErrorMessage = (error: unknown): string => {
-  const message =
-    error instanceof Error
-      ? error.message
-      : "レイアウトのインポートに失敗しました。";
+const layoutFileError = (error: unknown, advice: string): string => {
+  const message = error instanceof Error ? error.message : "";
 
-  return message
+  const detail = message
     .replace(/^Error invoking remote method '[^']+': Error: /, "")
-    .replace(/^Error: /, "");
+    .replace(/^Error: /, "")
+    .replace(/^Invalid IPC payload: /, "");
+  return /^[ぁ-んァ-ヶ一-龯「」]|^manifest\.json |^layout\.json /u.test(detail) ? detail : advice;
 };
 
 /**
  * Shows an error message for rejected import sources.
  */
 const showImportErrorMessage = (error: unknown) => {
-  showErrorMessage({
-    title: "インポートに失敗しました",
-    detail: getImportErrorMessage(error),
-  });
+  const detail = layoutFileError(error, "レイアウトの内容と保存先を確認し、元のアプリで書き出し直してください。");
+  if (modern.value && showImportDialog.value) {
+    importError.value = detail;
+    return;
+  }
+  showErrorMessage({ title: "インポートに失敗しました", detail });
 };
 
 /**
@@ -343,6 +344,7 @@ const runLayoutImport = async (
 ) => {
   if (isImporting.value) return;
 
+  importError.value = "";
   isImporting.value = true;
 
   try {
@@ -480,7 +482,7 @@ const handleNodeSelect = async (node: LayoutTreeNode) => {
 <template>
   <EditorHome v-if="modern" :layout="selectedLayout" :source="selectedLayoutSource"
     :busy="creating || isExporting" :importing="isImporting" :import-open="showImportDialog"
-    :error="showExportErrorDialog ? exportErrorMessage : ''"
+    :error="showExportErrorDialog ? exportErrorMessage : ''" :import-error="importError"
     @select="navigateToLayout" @create="createAndEdit" @edit="gotoEdit" @legacy="modern = false"
     @visualizer="gotoVisualizer" @export="exportSelectedLayout" @import="showImportDialog = $event"
     @directory="selectImportDirectory" @file="importDroppedFile" @drop="onImportDrop"
@@ -508,6 +510,7 @@ const handleNodeSelect = async (node: LayoutTreeNode) => {
                 :key-data="item"
                 :is-down="false"
               />
+              <DecorationImage v-else-if="item.type === 'decoration'" :item="item" />
               <Mouse v-else :data="item" />
             </template>
           </div>

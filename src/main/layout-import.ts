@@ -263,9 +263,11 @@ const assertManifest: (value: unknown) => asserts value is LayoutExportManifest 
     "KeMoSika のレイアウトではありません。"
   );
   assertImportPayload(
-    value.schemaVersion === 1 || value.schemaVersion === 2 || value.schemaVersion === layoutExportSchemaVersion,
-    "対応していないレイアウト形式です。"
+    value.schemaVersion === 1 || value.schemaVersion === 2 ||
+      value.schemaVersion === 3 || value.schemaVersion === layoutExportSchemaVersion,
+    "この形式には対応していません。元のファイルを残し、対応版で開いてください。"
   );
+  assertImportPayload(isRecord(value.layout), "レイアウト情報が見つかりません。書き出し直してください。");
   assertImportPayload(isRecord(value.files), "manifest.json が不正です。");
   assertImportPayload(
     value.files.layout === layoutFileName,
@@ -339,6 +341,11 @@ const createValidatedImportPackage = (
   layout: LayoutData,
   images: LayoutImportImage[]
 ): LayoutImportPackage => {
+  const decorated = layout.keys.some(item => item.type === "decoration");
+  assertImportPayload(
+    decorated === (manifest.schemaVersion === 4),
+    "飾りとレイアウトの形式が一致しません。元のアプリで書き出し直してください。"
+  );
   const manifestImageById = new Map(images.map((image) => [image.id, image]));
   const referencedImageIds = collectLayoutImageIds(layout);
   const missingImageIds = referencedImageIds.filter(
@@ -393,6 +400,7 @@ const replaceLayoutItemImageIds = (
     return replaceKeyImageIds(item, imageIdMap);
   }
 
+  if (item.type === "decoration") return { ...item, image: replaceImageId(item.image, imageIdMap) };
   return replaceMouseImageIds(item, imageIdMap);
 };
 

@@ -13,7 +13,7 @@ import type {
 } from "@shared/types";
 import { mouseButtonNames } from "./mouse-buttons.ts";
 import { maxImageBufferBytes } from "../shared/imageInput.ts";
-import { imageFileNamePattern } from "../shared/imageAssets.ts";
+import { imageFileNamePattern, imageIdPattern } from "../shared/imageAssets.ts";
 import { MAX_NINE_SLICE_INSET, resolveKeyAppearance } from "../shared/keyAppearance.ts";
 
 const maxIdLength = 128;
@@ -273,7 +273,7 @@ function assertOptionalText(value: unknown, fieldName: string): void {
 }
 
 /**
- * Asserts that a value is a keyboard or mouse layout item.
+ * Asserts that a value is a keyboard, mouse or decoration layout item.
  */
 function assertLayoutItem(
   value: unknown,
@@ -282,14 +282,22 @@ function assertLayoutItem(
   assertPayload(isRecord(value), `${fieldName} must be an object`);
   assertString(value.id, `${fieldName}.id`, maxIdLength);
   assertPayload(
-    value.type === "key" || value.type === "mouse",
-    `${fieldName}.type must be key or mouse`
+    value.type === "key" || value.type === "mouse" || value.type === "decoration",
+    `${fieldName}.type must be key, mouse or decoration`
   );
   assertNumber(value.width, `${fieldName}.width`, 1, maxCanvasSize);
   assertNumber(value.height, `${fieldName}.height`, 1, maxCanvasSize);
   assertNumber(value.x, `${fieldName}.x`);
   assertNumber(value.y, `${fieldName}.y`);
   assertNumber(value.rotation, `${fieldName}.rotation`, -360, 360);
+  if (value.type === "decoration") {
+    const allowed = ["id", "type", "x", "y", "width", "height", "rotation", "image", "name"];
+    assertPayload(Object.keys(value).every(key => allowed.includes(key)), "飾りに未対応の設定があります。対応版で開いてください。");
+    assertPayload(typeof value.image === "string" && imageIdPattern.test(value.image), "飾りの画像を選び直してください。");
+    assertString(value.name, `${fieldName}.name`, 256);
+    assertPayload(!!value.name.trim() && !!value.id.trim(), "飾りの名前か ID がありません。画像を選び直してください。");
+    return;
+  }
   assertOptionalBoolean(value.shadow, `${fieldName}.shadow`);
 
   if (value.type === "key") {
@@ -323,9 +331,14 @@ function assertLayoutData(
   assertNumber(value.height, `${fieldName}.height`, 1, maxCanvasSize);
   assertBackground(value.background, `${fieldName}.background`);
   assertPayload(Array.isArray(value.keys), `${fieldName}.keys must be an array`);
+  const ids = new Set<string>();
   value.keys.forEach((item, index) => {
     assertLayoutItem(item, `${fieldName}.keys[${index}]`);
+    ids.add(item.id);
   });
+  if (value.keys.some(item => item.type === "decoration")) {
+    assertPayload(ids.size === value.keys.length, "レイヤー ID が重複しています。元のレイアウトを書き出し直してください。");
+  }
 }
 
 /**

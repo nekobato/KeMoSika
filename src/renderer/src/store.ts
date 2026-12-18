@@ -72,6 +72,7 @@ const ensureButtonOverlays = (
 });
 
 const normalizeLayoutItem = (item: LayoutItemData): LayoutItemData => {
+  if (item.type === "decoration") return { ...item };
   if (item.type === "mouse") {
     const mouse = item as MouseData;
     return {
@@ -273,6 +274,7 @@ export const useStore = defineStore("store", () => {
     canRedo: session.canRedo,
     revision: session.revision,
     saveStatus: session.status,
+    saveAdvice: session.advice,
     flush: session.flush,
     retry: session.retry,
     beginEdit,

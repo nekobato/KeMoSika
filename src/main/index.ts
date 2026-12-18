@@ -22,6 +22,7 @@ import { listSystemFonts } from "./utils/font";
 import { nanoid } from "nanoid/non-secure";
 import { createEditorWindow } from "./windows/editor-wIndow";
 import type { LayoutData } from "../shared/types";
+import { hasDecoration } from "./layoutStorage";
 import { createVisualizerTarget } from "./visualizerTarget";
 import { createVisualizerWindow } from "./windows/visualizer-window";
 import { assertAllowedIpcSender } from "./security";
@@ -65,7 +66,7 @@ import {
 } from "./input-normalizer";
 import { createInputLifecycle } from "./inputLifecycle";
 import { createBrowserDisplay } from "./browserDisplay/controller";
-import { DEFAULT_KEY_IMAGE_RECORDS } from "../shared/imageAssets.ts";
+import { DEFAULT_IMAGE_RECORDS } from "../shared/imageAssets.ts";
 
 initSentry();
 
@@ -228,10 +229,7 @@ const saveImportedLayoutPackage = (
       };
     });
 
-    store.setStore({
-      layouts: [...(config.layouts || []), preparedImport.layout],
-      images: [...(config.images || []), ...importedImages]
-    });
+    store.appendImportedLayout(preparedImport.layout, importedImages);
   } catch (error) {
     savedImageFileNames.forEach((fileName) => {
       try {
@@ -386,7 +384,7 @@ app
   })
   .then(setMenu)
   .then(() => {
-    registerMediaProtocol(() => store.getStore().images ?? []);
+    registerMediaProtocol(store.getImages);
 
     handleRendererInvoke("browser-display:start", (_, payload) => browserDisplay.start(payload));
     handleRendererInvoke("browser-display:status", () => browserDisplay.status());
@@ -450,13 +448,18 @@ app
 
     handleRendererInvoke("config:set", async (_, data) => {
       const config = parseConfigData(data);
-      for (const item of store.getStore().layouts) {
-        if (!config.layouts.some(next => next.id === item.id)) browserDisplay.removed("layout", item.id);
-      }
-      for (const item of store.getStore().images) {
-        if (!config.images.some(next => next.id === item.id)) browserDisplay.removed("image", item.id);
+      const previous = store.getStore();
+      if (previous.layouts.some(item => hasDecoration(item) && !config.layouts.some(next =>
+        next.id === item.id && hasDecoration(next)))) {
+        throw new Error("飾りを含むレイアウトは一括設定で削除できません。対応エディタで編集してください。");
       }
       const saved = store.setStore(config);
+      for (const item of previous.layouts) {
+        if (!saved.layouts.some(next => next.id === item.id)) browserDisplay.removed("layout", item.id);
+      }
+      for (const item of previous.images) {
+        if (!saved.images.some(next => next.id === item.id)) browserDisplay.removed("image", item.id);
+      }
       saved.layouts.forEach(updateVisualizer);
       return saved;
     });
@@ -487,7 +490,7 @@ app
         .layouts.find((item) => item.id === input.layoutId);
 
       if (!layout) {
-        throw new Error("Layout was not found");
+        throw new Error("レイアウトが見つかりません。ホームで対象を選び直してください。");
       }
 
       const saveDialogOptions = {
@@ -580,8 +583,11 @@ app
 
     handleRendererInvoke("image:delete", async (_, payload) => {
       const id = parseId(payload);
+      if (store.getStore().layouts.some(layout => layout.keys.some(item => item.type === "decoration" && item.image === id))) {
+        throw new Error("飾りで使用中の画像です。飾りの画像を変更してから削除してください。");
+      }
       if (store.styleUses(id)) throw new Error("マイスタイルで使用中の画像です。別の画像を選んでください。");
-      if (DEFAULT_KEY_IMAGE_RECORDS.some((image) => image.id === id)) {
+      if (DEFAULT_IMAGE_RECORDS.some((image) => image.id === id)) {
         throw new Error("初期画像は削除できません。キー設定から画像を差し替えてください。");
       }
       const images = store.getStore().images || [];

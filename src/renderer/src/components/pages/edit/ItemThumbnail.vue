@@ -2,6 +2,7 @@
 /** レイヤーと個別編集の切替欄で実際の画像と表示文字を縮小表示する。 */
 import { computed } from "vue";
 import type { LayoutItemData, MouseButtonCode } from "@shared/types";
+import DecorationImage from "@/components/DecorationImage.vue";
 import KeyboardButton from "@/components/KeyboardButton.vue";
 import Mouse from "@/components/Mouse.vue";
 
@@ -20,6 +21,7 @@ const bounds = computed(() => {
   <span class="thumbnail" :style="{ width: size + 'px', height: size + 'px' }" inert aria-hidden="true">
     <span :style="bounds">
       <KeyboardButton v-if="origin.type === 'key'" :key-data="origin" :is-down="pressed" />
+      <DecorationImage v-else-if="origin.type === 'decoration'" :item="origin" />
       <Mouse v-else :data="origin" :states="button ? { buttons: [button], scrollDirections: [] } : undefined" />
     </span>
   </span>

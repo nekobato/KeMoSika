@@ -3,7 +3,7 @@ import { computed, nextTick, shallowRef, watch, type Ref } from "vue";
 import type { LayoutData, LayoutItemData, LayoutItemImage } from "@shared/types";
 import { useStore } from "@/store";
 import { mouseButtonDefinitions } from "@/utils/mouseButtons";
-import { captureImageRequest, imageTitles, matchesImageRequest, withImage, type ImageRequest, type ImageSlot } from "./imageRequest";
+import { assetName, captureImageRequest, imageTitles, matchesImageRequest, withImage, type ImageRequest, type ImageSlot } from "./imageRequest";
 import { itemName } from "./selection";
 
 type OpenLibrary = { target?: ImageRequest; input?: LayoutItemImage; upload: boolean; trigger?: HTMLElement };
@@ -46,7 +46,8 @@ export const useStudioImages = (layout: Ref<LayoutData | undefined>, detail: Ref
       if (target.slot === "background") {
         store.updateLayout({ ...current, background: { ...current.background, image: id } });
       } else if (detail.value) {
-        store.updateItem(current.id, withImage(detail.value, target.slot, id));
+        const image = store.images.find(row => row.id === id);
+        if (image) store.updateItem(current.id, withImage(detail.value, target.slot, id, assetName(image)));
       }
     }
     void close();

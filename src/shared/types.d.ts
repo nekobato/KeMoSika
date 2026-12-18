@@ -116,7 +116,20 @@ export type imageType =
   | "x2Default"
   | "x2Active";
 
-export type LayoutItemData = KeyboardKeyData | MouseData;
+/** 入力に反応しない画像。画像 ID を付け替えてもレイヤーの位置と名前を区別できる。 */
+export type DecorationData = {
+  id: string;
+  type: "decoration";
+  image: string;
+  name: string;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  rotation: number;
+};
+
+export type LayoutItemData = KeyboardKeyData | MouseData | DecorationData;
 export type LayoutData = {
   id: string;
   name: string;

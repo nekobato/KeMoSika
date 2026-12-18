@@ -52,6 +52,7 @@ export const moveLayerItems = (
 
 /** Creates a compact label from the data already stored on a layout item. */
 export const getLayerItemLabel = (item: LayoutItemData): string => {
+  if (item.type === "decoration") return "飾り " + item.name;
   if (item.type === "mouse") {
     return item.images.mouseDefault ? "マウス（画像）" : "マウス";
   }

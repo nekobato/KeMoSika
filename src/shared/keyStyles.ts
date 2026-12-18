@@ -1,4 +1,5 @@
 /** キーの見た目だけを表す。入力、位置、文字列、フォントとサイズは含まない。 */
+import { DEFAULT_KEY_IMAGES } from "./imageAssets.ts";
 import { maxImageBufferBytes } from "./imageInput.ts";
 import type { KeyboardKeyAppearance, KeyboardKeyData, KeyboardKeyImageState, NineSliceInsets } from "./types";
 
@@ -40,6 +41,20 @@ export const keyPresets: readonly KeyStyle[] = [
   preset("night", "星空", "#FFE8BB", { left: 25, right: 23, top: 24, bottom: 30 }),
   preset("retro", "レトロ", "#7E2E18", { left: 16, right: 16, top: 12, bottom: 20 })
 ];
+
+/** 標準キーや同梱プリセットの画像から作るときは、元の見本の文字色を使う。 */
+export const initialStyleColor = (image: string): string => {
+  const id = image === DEFAULT_KEY_IMAGES.keyDefault ? "" : image;
+  return keyPresets.find(style => style.images.keyDefault === id)?.color ?? "#173556";
+};
+
+type SliceSettings = NonNullable<KeyboardKeyAppearance["nineSlice"]>;
+
+/** 自動生成時、押下側が未調整なら編集中の通常側と同じ四辺を表示・保存する。 */
+export const styleInsets = (edges: SliceSettings, automatic: boolean): SliceSettings =>
+  automatic && !edges.keyActive && edges.keyDefault
+    ? { ...edges, keyActive: { ...edges.keyDefault } }
+    : edges;
 
 /** 試着で確かめた描画設定だけをコピーし、他のキーやプリセットと四辺を共有しない。 */
 export const styledKey = (key: KeyboardKeyData, style: KeyStyle): KeyboardKeyData => {

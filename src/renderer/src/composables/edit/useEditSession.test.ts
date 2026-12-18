@@ -2,6 +2,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { LayoutData } from "@shared/types";
+import { storageAdvice } from "../../../../shared/storageAdvice.ts";
 import { useEditSession } from "./useEditSession.ts";
 
 /** キーを持たない編集対象を作る。 */
@@ -76,4 +77,25 @@ test("H05: undo notifications expire on next edit and history is bounded", async
   session.commit(sample());
   assert.equal(session.canRedo.value, false);
   await session.flush();
+});
+
+test("H04/N11: show only known recovery actions and clear them after retry", async () => {
+  let cause: string | undefined = storageAdvice.decorationImage;
+  const session = useEditSession(async () => {
+    if (cause) throw new Error("Error invoking remote method 'layout:save': Error: " + cause);
+  });
+  session.begin(sample());
+  session.commit({ ...sample(), width: 815 });
+  assert.equal(await session.flush(), false);
+  assert.equal(session.advice.value, storageAdvice.decorationImage);
+  cause = "unsafe internal path";
+  assert.equal(await session.retry(), false);
+  assert.equal(session.advice.value, undefined);
+  cause = storageAdvice.missingFile;
+  assert.equal(await session.retry(), false);
+  assert.equal(session.advice.value, storageAdvice.missingFile);
+  cause = undefined;
+  assert.equal(await session.retry(), true);
+  assert.equal(session.advice.value, undefined);
+  assert.ok(session.canUndo.value);
 });

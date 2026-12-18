@@ -10,6 +10,8 @@ import StudioIcon from "./StudioIcon.vue";
 import ItemThumbnail from "./ItemThumbnail.vue";
 import type { ItemSlot } from "@/composables/edit/imageRequest";
 import { matchCode } from "@/utils/keyCodes";
+import type { DecorationDirection } from "@/composables/edit/decoration";
+import DecorationProperties from "./DecorationProperties.vue";
 import MouseProperties from "./MouseProperties.vue";
 import KeySkin from "./KeySkin.vue";
 import KeyBinding from "./KeyBinding.vue";
@@ -34,6 +36,7 @@ const emit = defineEmits<{
   detail: [id?: string];
   toggle: [id: string];
   reorder: [ids: string[]];
+  moveDecoration: [direction: DecorationDirection];
   settings: [];
   background: [];
   styles: [];
@@ -178,6 +181,10 @@ const move = (patch: Partial<Geometry>, save: boolean) => {
             <PositionControls :item="detail" @preview="move($event, false)" @change="move($event, true)" />
           </div>
         </template>
+        <DecorationProperties v-else-if="detail.type === 'decoration'" :item="detail" :items="layout.keys"
+          @image="emit('image', 'decoration')" @move="emit('moveDecoration', $event)">
+          <GeometryFields :value="detail" @preview="move($event, false)" @change="move($event, true)" />
+        </DecorationProperties>
         <MouseProperties v-else :item="detail" :space="space" @image="emit('image', $event)" @change="changeItem"
           @range="emit('range', $event)" @preview="Object.assign(detail, $event)">
           <PositionControls :item="detail" @preview="move($event, false)" @change="move($event, true)" />
