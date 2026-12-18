@@ -1,9 +1,12 @@
 <script setup lang="ts">
 /** ホームでは元の配列と編集可能なコピーを区別し、別窓への出力を開始する。 */
-import { ref, watch } from "vue";
+import { nextTick, ref, watch } from "vue";
 import type { LayoutData } from "@shared/types";
 import { useStore } from "@/store";
 import BrowserDisplayDialog from "@/components/BrowserDisplayDialog.vue";
+import { useBackgroundCopy } from "@/composables/edit/useBackgroundCopy";
+import InputTest from "./InputTest.vue";
+import eye from "@/assets/editor/checkPreview.svg?url";
 import StyleReader from "./StyleReader.vue";
 import EditorDialog from "./EditorDialog.vue";
 import LayoutSample from "./LayoutSample.vue";
@@ -36,6 +39,16 @@ const emit = defineEmits<{
 }>();
 const store = useStore();
 const dialog = ref<"copy" | "export" | "check">();
+const testing = ref(false);
+const checkButton = ref<HTMLButtonElement>();
+const broadcasting = ref(false);
+const { copyColor, copied, error: copyError, clear } = useBackgroundCopy(() => props.layout?.background.color ?? "");
+
+/** ホームから始めたテストにはコピー作成や編集セッションは不要。 */
+const endTest = () => {
+  testing.value = false;
+  void nextTick(() => checkButton.value?.focus({ preventScroll: true }));
+};
 const name = ref("");
 const over = ref(false);
 const fileInput = ref<HTMLInputElement>();
@@ -61,6 +74,7 @@ const dropped = (event: DragEvent) => {
 };
 const activeRow = ref<HTMLElement>();
 watch(() => props.layout?.id, () => {
+  testing.value = false;
   dialog.value = undefined;
   activeRow.value?.querySelector("[aria-current=true]")?.scrollIntoView({ block: "nearest" });
 }, { flush: "post" });
@@ -85,7 +99,7 @@ const pick = () => {
 </script>
 
 <template>
-  <div class="studio home">
+  <div class="studio home" :inert="testing">
     <StudioBar :name="layout?.name">
       <button class="studio-button" @click="emit('legacy')">従来の画面へ</button>
       <RouterLink class="studio-button compact" title="設定" aria-label="設定" :to="{ name: 'Settings', query: { layoutId: layout?.id } }">
@@ -132,11 +146,11 @@ const pick = () => {
           <StudioIcon name="upload" />書き出す
         </button>
         <div class="outputs">
-          <BrowserDisplayDialog :layout="layout" :source="source" />
+          <BrowserDisplayDialog :layout="layout" :source="source" @active="broadcasting = $event" />
           <button class="studio-button primary" data-testid="layout-visualizer-button" @click="emit('visualizer')">ビジュアライザー</button>
         </div>
       </div>
-      <button class="studio-button check" @click="dialog = 'check'"><StudioIcon name="eye" />配信前に入力と背景色を確認</button>
+      <button ref="checkButton" class="studio-button check" @click="clear(); dialog = 'check'"><StudioIcon name="eye" />配信前に入力と背景色を確認</button>
     </main>
   </div>
   <EditorDialog v-if="dialog === 'copy' && layout" :icon="duplicate" title="レイアウトをコピー" @cancel="dialog = undefined">
@@ -196,18 +210,25 @@ const pick = () => {
     <div class="studio-error" role="alert">{{ error }}</div>
     <template #footer><ElButton @click="emit('clearError')">閉じる</ElButton></template>
   </EditorDialog>
-  <EditorDialog v-if="dialog === 'check' && layout" title="配信前の確認" :context="layout.name" @cancel="dialog = undefined">
+  <EditorDialog v-if="dialog === 'check' && layout" :icon="eye" title="配信前の確認" :context="layout.name" @cancel="dialog = undefined">
     <div class="studio-group">
       <LayoutSample :layout="layout" class="small-sample" />
-      <strong>配信用の背景　{{ layout.background?.color }}</strong>
-      <div class="studio-info">ビジュアライザーのウィンドウを OBS で取り込みます。押したときの文字や縁が消えないか確かめてください。</div>
-      <span>ブラウザ表示は透過です。編集後は表示を終了して再開してください。</span>
+      <button class="studio-button row" @click="copyColor"><StudioIcon name="copyColor" />配信用の背景
+        <small role="status">{{ copied ? copied + " をコピーしました" : layout.background.color + " をコピー" }}</small><StudioIcon name="right" />
+      </button>
+      <div v-if="copyError" class="studio-error" role="alert">{{ copyError }}</div>
+      <div class="studio-info"><StudioIcon name="eye" />
+        ビジュアライザーのウィンドウを OBS で取り込みます。<br />押したときの文字や縁が消えないか確かめてください。
+      </div>
+      <div v-if="broadcasting" class="studio-info"><StudioIcon name="resume" />ブラウザ表示を使用中　変更の反映には終了・再開始が必要です。</div>
+      <small v-else>ブラウザ表示では背景が透過します。</small>
     </div>
     <template #footer>
       <ElButton text @click="dialog = undefined">キャンセル</ElButton>
-      <ElButton type="primary" @click="dialog = undefined; emit('visualizer')">ビジュアライザー</ElButton>
+      <ElButton type="primary" @click="dialog = undefined; testing = true">入力テスト</ElButton>
     </template>
   </EditorDialog>
+  <InputTest v-if="testing && layout" :layout="layout" @close="endTest" @done="endTest" />
 </template>
 
 <style scoped lang="scss">

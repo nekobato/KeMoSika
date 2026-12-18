@@ -30,6 +30,7 @@ export const useMouseMotion = () => {
     { immediate: false }
   );
 
+  /** 最初の座標との差から移動の強さを更新する。 */
   const registerPosition = (
     x: number,
     y: number,
@@ -40,7 +41,15 @@ export const useMouseMotion = () => {
     if (registration.hasMotion) resume();
   };
 
+  /** 表示終了時に古い起点と残像を破棄する。 */
+  const reset = (): void => {
+    pause();
+    state = createMouseMotionState();
+    motion.value = RESTING_MOUSE_MOTION;
+  };
+
   return {
+    reset,
     motion: readonly(motion),
     isActive,
     registerPosition
