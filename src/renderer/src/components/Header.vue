@@ -1,17 +1,18 @@
 <script setup lang="ts">
-import { Icon } from "@iconify/vue";
 import { computed } from "vue";
 import { useRouter } from "vue-router";
 
 const router = useRouter();
-const props = defineProps<{ showHome?: boolean }>();
+const props = withDefaults(defineProps<{ showHome?: boolean }>(), { showHome: true });
 
 const canBack = computed(() => {
   return props.showHome !== false && router.currentRoute.value.path !== "/";
 });
 
+/** 編集していたレイアウトを選んだ状態でホームへ戻る。 */
 const backHome = () => {
-  router.push("/");
+  const { layoutId } = router.currentRoute.value.params;
+  void router.push({ name: "Index", query: layoutId ? { layoutId } : {} });
 };
 </script>
 
@@ -22,9 +23,9 @@ const backHome = () => {
       class="nn-button exit"
       text
       @click="backHome"
-      aria-label="Home"
+      aria-label="ホーム"
     >
-      <Icon icon="mingcute:home-4-line" class="nn-icon" />
+      ホーム
     </ElButton>
     <slot />
   </div>

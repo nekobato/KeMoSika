@@ -1,6 +1,6 @@
 <script lang="ts" setup>
 import { usePreferredColorScheme, useStorage } from "@vueuse/core";
-import { computed, onBeforeMount, onMounted } from "vue";
+import { computed, onBeforeMount, onMounted, ref } from "vue";
 import { RouterView, useRouter } from "vue-router";
 import { useStore } from "./store";
 
@@ -15,15 +15,21 @@ const router = useRouter();
 
 const store = useStore();
 
+const ready = ref(false);
+
+/** 編集対象の解決に先立って読み込み、以後は保存待ちのデータを上書きしない。 */
 onBeforeMount(async () => {
+  await router.isReady();
   await store.init();
-  if (!store.$state.layouts?.length) {
+  if (!store.layouts.length && !router.currentRoute.value.path.startsWith("/visualizer")) {
     await store.addLayout();
   }
+  ready.value = true;
 });
 
-router.afterEach(() => {
-  store.init();
+// 表示専用ウィンドウは開始するたびに最新の保存内容を取得する。
+router.beforeResolve(async to => {
+  if (ready.value && to.name === "VisualizerId") await store.init();
 });
 
 onMounted(() => {
@@ -33,7 +39,7 @@ onMounted(() => {
 
 <template>
   <div class="theme" :class="[theme]">
-    <RouterView />
+    <RouterView v-if="ready" :key="$route.path" />
   </div>
 </template>
 

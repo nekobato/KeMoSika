@@ -13,6 +13,16 @@ const cloneKeyboardKey = (item: KeyboardKeyData): KeyboardKeyData => ({
   ...item,
   codeMap: [...item.codeMap],
   images: { ...item.images },
+  ...(item.appearance && {
+    appearance: {
+      ...item.appearance,
+      ...(item.appearance.nineSlice && {
+        nineSlice: Object.fromEntries(
+          Object.entries(item.appearance.nineSlice).map(([state, edges]) => [state, { ...edges }])
+        )
+      })
+    }
+  }),
   text: item.text
     ? {
         ...item.text,

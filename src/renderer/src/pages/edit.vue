@@ -26,6 +26,8 @@ import KeyboardKeyConfig from "../components/pages/config/KeyboardKeyConfig.vue"
 import MouseConfig from "../components/pages/config/MouseConfig.vue";
 import LayoutConfig from "../components/pages/config/LayoutConfig.vue";
 import { useStore } from "../store";
+import { useEditorExit } from "@/composables/edit/useEditorExit";
+import SaveDialog from "@/components/pages/edit/SaveDialog.vue";
 import Header from "@/components/Header.vue";
 import Mouse from "@/components/Mouse.vue";
 import { useRoute } from "vue-router";
@@ -47,6 +49,7 @@ import { getLayerItemLabel, type LayerSelectionRequest } from "@/utils/layerOrde
 
 const route = useRoute();
 const store = useStore();
+const { showSave, cancelLeave, retrySave, awaitSave } = useEditorExit();
 const { addKey, addMouse } = useEditLayout();
 const { updateItemByKey } = useEditItemByKey();
 const activeKeyIndexes = ref<number[]>([]);
@@ -545,20 +548,23 @@ const onChangeLayout = (layout: LayoutData) => {
  */
 const onDeleteLayout = async () => {
   if (!layout.value) return;
-  const layoutIndex = store.$state.layouts.findIndex(
-    (item) => item.id === layout.value?.id,
-  );
-  if (layoutIndex < 0) return;
+  const id = layout.value.id;
   const layoutName = layout.value.name?.trim() || "このレイアウト";
   const confirmed = window.confirm(`「${layoutName}」を削除しますか？`);
   if (!confirmed) return;
-  await store.deleteLayout(layoutIndex);
-  await router.replace({ name: "Index" });
+  if (!(await awaitSave())) return;
+  if (await store.deleteLayout(id)) await router.replace({ name: "Index" });
 };
 
+/** 編集で扱うキーだけを引き受け、ウィンドウの終了や Tab 移動を妨げない。 */
 const onKeyDown = (e: KeyboardEvent) => {
-  if (showImageDialog.value || isShortcutControlTarget(e.target)) return;
+  if (showSave.value || showImageDialog.value || isShortcutControlTarget(e.target)) return;
 
+  if (e.isComposing || e.altKey) return;
+  const shortcut = e.metaKey || e.ctrlKey;
+  if (shortcut
+    ? !["c", "v", "z"].includes(e.key.toLowerCase())
+    : !["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Backspace", "Delete"].includes(e.key)) return;
   e.preventDefault();
   const { shouldUpdateRect } = updateItemByKey(
     {
@@ -731,17 +737,9 @@ watch(
 onMounted(async () => {
   document.addEventListener("keydown", onKeyDown);
 
-  if (route.params.layoutId) {
-    const activeLayoutIndex = store.$state.layouts.findIndex(
-      (layout) => layout.id === route.params.layoutId,
-    );
-
-    if (activeLayoutIndex === -1) {
-      router.replace({ name: "home" });
-      return;
-    }
-
-    store.changeActiveLayout(activeLayoutIndex);
+  if (!store.beginEdit(String(route.params.layoutId))) {
+    await router.replace({ name: "Index" });
+    return;
   }
 
   await nextTick();
@@ -757,7 +755,10 @@ onUnmounted(() => {
 <template>
   <ConfigLayout>
     <template #header>
-      <Header />
+      <Header>
+        <ElButton v-if="store.saveStatus === 'failed'" text type="danger" style="-webkit-app-region: no-drag"
+          @click="showSave = true">未保存・再試行</ElButton>
+      </Header>
     </template>
     <template #main>
       <main class="edit-main">
@@ -942,10 +943,13 @@ onUnmounted(() => {
       </ElDialog>
     </template>
   </ConfigLayout>
+  <SaveDialog v-if="showSave" :name="layout?.name" :failed="store.saveStatus === 'failed'"
+    @cancel="cancelLeave" @retry="retrySave" />
 </template>
 
 <style scoped lang="scss">
 .edit-main {
+  isolation: isolate;
   position: relative;
   width: 100%;
   height: 100%;
