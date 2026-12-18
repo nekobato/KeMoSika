@@ -1,12 +1,9 @@
 <script setup lang="ts">
 import { keyCodeMap } from "@/utils/keyCodes";
-import {
-  getActiveKeyboardCodes,
-  isKeyboardKeyActive
-} from "@/utils/keyActivation";
+import { getActiveKeyboardCodes } from "@/utils/keyActivation";
 import { computed, onUnmounted, ref } from "vue";
 import { useStore } from "../../store";
-import KeyboardButton from "../../components/KeyboardButton.vue";
+import InputLayers from "../../components/InputLayers.vue";
 import { useRoute } from "vue-router";
 import type { LayoutData, LayoutItemData } from "@shared/types";
 import type { KeyboardLockState } from "@shared/app-api";
@@ -14,7 +11,6 @@ import type { MouseButtonCode, MouseState } from "@shared/types";
 import { useMouseMotion } from "@/composables/visualizer/useMouseMotion";
 import { useScrollActivity } from "@/composables/visualizer/useScrollActivity";
 import { createLayoutBackgroundStyle } from "@/utils/layoutBackground";
-import Mouse from "../../components/Mouse.vue";
 
 const route = useRoute();
 const store = useStore();
@@ -27,11 +23,12 @@ const keyboardLockState = ref<KeyboardLockState>({
   revision: -1
 });
 const mouseButtons = ref<MouseButtonCode[]>([]);
-const { motion: mouseMotion, registerPosition: registerMousePosition } =
+const { motion: mouseMotion, registerPosition: registerMousePosition, reset: resetMotion } =
   useMouseMotion();
 const {
   directions: scrollDirections,
-  registerDirection: registerScrollDirection
+  registerDirection: registerScrollDirection,
+  reset: resetScroll
 } = useScrollActivity();
 const mouseState = computed<MouseState>(() => ({
   buttons: mouseButtons.value,
@@ -58,8 +55,6 @@ const downKeys = computed<string[]>(() =>
 const activeKeys = computed<string[]>(() =>
   getActiveKeyboardCodes(downKeys.value, keyboardLockState.value)
 );
-const shiftPressed = computed(() => activeKeys.value.includes("shift"));
-const capsLockActive = computed(() => keyboardLockState.value.capsLock);
 
 const applyKeyboardLockState = (state: KeyboardLockState): void => {
   if (state.revision >= keyboardLockState.value.revision) {
@@ -79,6 +74,8 @@ void window.kemosikaApi
 const stopStart = window.kemosikaApi.onVisualizerStart(() => {
   downKeyCodes.value = [];
   mouseButtons.value = [];
+  resetMotion();
+  resetScroll();
 });
 const stopInput = window.kemosikaApi.onInput((event) => {
   switch (event.kind) {
@@ -125,27 +122,8 @@ onUnmounted(() => {
 
 <template>
   <div class="visualizer" :style="layoutBackgroundStyle">
-    <template v-for="item in items" :key="item.id">
-      <KeyboardButton
-        v-if="item.type === 'key'"
-        :key-data="item"
-        :shift-pressed="shiftPressed"
-        :caps-lock-active="capsLockActive"
-        :is-down="
-          isKeyboardKeyActive(
-            item.codeMap,
-            activeKeys,
-            item.activationMode ?? 'any'
-          )
-        "
-      />
-      <Mouse
-        v-else
-        :data="item"
-        :states="mouseState"
-        :motion="mouseMotion"
-      />
-    </template>
+    <InputLayers :items="items" :active-keys="activeKeys" :caps-lock="keyboardLockState.capsLock"
+      :mouse="mouseState" :motion="mouseMotion" />
   </div>
 </template>
 

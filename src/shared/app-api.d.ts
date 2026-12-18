@@ -81,7 +81,7 @@ export type KeyboardLockState = {
 export type InputEventListener = (event: VisualizerInputEvent) => void;
 
 export type VisualizerStartListener = (
-  options: VisualizerStartOptions
+  options: VisualizerStartOptions & { layout?: LayoutData }
 ) => void;
 
 export type VoidEventListener = () => void;
@@ -160,6 +160,7 @@ export type AppApi = {
   closeVisualizer: () => Promise<boolean>;
   onInput: (listener: InputEventListener) => () => void;
   onKeyboardLockState: (listener: KeyboardLockStateListener) => () => void;
+  onVisualizerLayout: (listener: (layout: LayoutData) => void) => () => void;
   onVisualizerStart: (listener: VisualizerStartListener) => () => void;
   onVisualizerClose: (listener: VoidEventListener) => () => void;
   resetPreviewData?: () => Promise<ConfigData>;

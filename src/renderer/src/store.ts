@@ -142,6 +142,11 @@ export const useStore = defineStore("store", () => {
     images.value = config.images ?? [];
   };
 
+  /** 別窓の Pinia では表示対象1件だけを正規化する。編集用の履歴には触らない。 */
+  const displaySaved = (layout?: LayoutData): void => {
+    if (!activeId.value) layouts.value = layout ? [normalizeLayout(layout)] : [];
+  };
+
   /** URL の ID で1件を確定し、他のレイアウトの履歴を切り離す。 */
   const beginEdit = (id: string): boolean => {
     const layout = layouts.value.find(entry => entry.id === id);
@@ -274,6 +279,7 @@ export const useStore = defineStore("store", () => {
     endEdit,
     activeLayout,
     init,
+    displaySaved,
     addLayout,
     deleteLayout,
     updateLayout,

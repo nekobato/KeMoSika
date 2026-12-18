@@ -5,6 +5,7 @@ import type { DisplayStatus } from "@shared/app-api";
 import type { LayoutData } from "@shared/types";
 
 const props = defineProps<{ layout?: LayoutData; source: "builtin" | "user" | null }>();
+const emit = defineEmits<{ active: [value: boolean] }>();
 const api = window.kemosikaApi;
 const open = ref(false);
 const allowNetwork = ref(false);
@@ -49,6 +50,7 @@ const update = async (action?: () => Promise<DisplayStatus>): Promise<void> => {
         selected.value = "";
       }
       state.value = next;
+      emit("active", !!next.active);
     }
   } catch {
     message.value = "ブラウザ表示を確認できません。画面を開き直してください。";

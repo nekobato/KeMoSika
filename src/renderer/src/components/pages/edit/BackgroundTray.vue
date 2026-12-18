@@ -2,6 +2,7 @@
 /** 保存する背景と編集画面だけに適用する背景を別々に操作する。 */
 import { computed, ref } from "vue";
 import type { LayoutData } from "@shared/types";
+import { useBackgroundCopy } from "@/composables/edit/useBackgroundCopy";
 import { assetName } from "@/composables/edit/imageRequest";
 import { useStore } from "@/store";
 import type { WorkSurface } from "@/composables/edit/viewport";
@@ -18,8 +19,7 @@ const surfaces = { white: "白", black: "黒", output: "配信色" } as const;
 const store = useStore();
 const imageMode = ref(Boolean(props.layout.background.image));
 const preview = ref(false);
-const copied = ref("");
-const error = ref("");
+const { copied, error, copyColor } = useBackgroundCopy(() => props.layout.background.color);
 const imageName = computed(() => {
   const image = store.images.find(item => item.id === props.layout.background.image);
   return image && assetName(image);
@@ -28,18 +28,6 @@ const imageName = computed(() => {
 /** 作業色を保持したまま、更新した出力設定だけを保存する。 */
 const patch = (change: Partial<LayoutData["background"]>) => {
   store.updateLayout({ ...props.layout, background: { ...props.layout.background, ...change } });
-};
-
-/** OS に書き込めた色だけを完了通知で示す。 */
-const copyColor = async () => {
-  const color = props.layout.background.color;
-  try {
-    await navigator.clipboard.writeText(color);
-    copied.value = color;
-    error.value = "";
-  } catch {
-    error.value = "コピーできませんでした。背景色の欄から色を選んでコピーしてください。";
-  }
 };
 </script>
 

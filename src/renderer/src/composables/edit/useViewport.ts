@@ -17,6 +17,7 @@ export const useViewport = (
   const fit = ref(modern);
   const view = ref({ width: 0, height: 0 });
   const percent = computed(() => Number((zoom.value * 100).toFixed(1)));
+  const enlarged = computed(() => !!layout.value && zoom.value > fitCanvas(view.value, layout.value));
   const canvasStyle = computed(() => ({
     width: ((layout.value?.width ?? 0) * zoom.value + padding * 2) + "px",
     height: ((layout.value?.height ?? 0) * zoom.value + padding * 2) + "px"
@@ -77,5 +78,5 @@ export const useViewport = (
   watch([() => layout.value?.width, () => layout.value?.height], () => {
     if (fit.value) resize();
   });
-  return { zoom, percent, surface, canvasStyle, placement, resize, stepZoom, pointAt };
+  return { zoom, percent, enlarged, surface, canvasStyle, placement, resize, stepZoom, pointAt };
 };

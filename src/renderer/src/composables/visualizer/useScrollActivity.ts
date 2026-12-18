@@ -17,6 +17,7 @@ export const useScrollActivity = () => {
 
   return {
     directions: readonly(directions),
+    reset: tracker.reset,
     registerDirection: tracker.register
   };
 };

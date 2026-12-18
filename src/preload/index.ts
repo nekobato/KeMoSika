@@ -101,6 +101,7 @@ contextBridge.exposeInMainWorld("kemosikaApi", {
   onInput: (callback) => onPayload<VisualizerInputEvent>("input", callback),
   onKeyboardLockState: (callback) =>
     onPayload("keyboard-lock-state", callback),
+  onVisualizerLayout: callback => onPayload<LayoutData>("visualizer:layout", callback),
   onVisualizerStart: (callback) => onPayload("visualizer:start", callback),
   onVisualizerClose: (callback) => onPayload("visualizer:close", callback)
 } satisfies AppApi);

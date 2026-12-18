@@ -21,6 +21,8 @@ import { deleteImage, imagePath, saveImageBuffer } from "./utils/image";
 import { listSystemFonts } from "./utils/font";
 import { nanoid } from "nanoid/non-secure";
 import { createEditorWindow } from "./windows/editor-wIndow";
+import type { LayoutData } from "../shared/types";
+import { createVisualizerTarget } from "./visualizerTarget";
 import { createVisualizerWindow } from "./windows/visualizer-window";
 import { assertAllowedIpcSender } from "./security";
 import {
@@ -72,6 +74,22 @@ app.disableHardwareAcceleration();
 
 let editorWindow: BrowserWindow | null;
 let visualizerWindow: BrowserWindow | null;
+const visualizerTarget = createVisualizerTarget();
+
+/** 保存が成功した時点で、表示中の別窓だけに反映する。 */
+const updateVisualizer = (layout: LayoutData): void => {
+  const win = visualizerWindow;
+  if (!win || win.isDestroyed() || win.webContents.isDestroyed() || !inputLifecycle.has("visualizer")) return;
+  const update = visualizerTarget.saved(layout);
+  if (!update) return;
+  try {
+    if (update.resize) win.setContentSize(Math.ceil(layout.width), Math.ceil(layout.height));
+    win.webContents.send("visualizer:layout", update.layout);
+  } catch (error) {
+    // 別窓が同時に閉じても成功済みの保存を失敗として返さない。
+    console.warn("visualizer update failed", error);
+  }
+};
 let quitting = false;
 let accessibilityTrusted = process.platform !== "darwin";
 
@@ -438,7 +456,9 @@ app
       for (const item of store.getStore().images) {
         if (!config.images.some(next => next.id === item.id)) browserDisplay.removed("image", item.id);
       }
-      return store.setStore(config);
+      const saved = store.setStore(config);
+      saved.layouts.forEach(updateVisualizer);
+      return saved;
     });
 
     handleRendererInvoke("layout:get-all", async () => {
@@ -449,6 +469,7 @@ app
     handleRendererInvoke("layout:save", async (_, payload) => {
       const layout = parseLayoutData(payload);
       store.setLayout(layout);
+      updateVisualizer(layout);
       return store.getStore();
     });
 
@@ -606,15 +627,17 @@ app
           }
           return result;
         }
-        visualizerWindow?.setContentSize(options.size.width, options.size.height);
+        const current = visualizerTarget.begin(options, store.getStore().layouts);
+        visualizerWindow?.setContentSize(Math.ceil(current.size.width), Math.ceil(current.size.height));
         visualizerWindow?.show();
-        visualizerWindow?.webContents.send("visualizer:start", options);
+        visualizerWindow?.webContents.send("visualizer:start", current);
         sendKeyboardLockState(keyboardLockStateTracker.snapshot());
         return result;
       }
     );
 
     handleRendererInvoke("visualizer:close", async () => {
+      visualizerTarget.stop();
       inputLifecycle.release("visualizer");
       visualizerWindow?.webContents.send("visualizer:close");
       visualizerWindow?.hide();
@@ -627,6 +650,7 @@ app
     visualizerWindow = createVisualizerWindow();
 
     visualizerWindow?.on("hide", () => {
+      visualizerTarget.stop();
       inputLifecycle.release("visualizer");
     });
   });

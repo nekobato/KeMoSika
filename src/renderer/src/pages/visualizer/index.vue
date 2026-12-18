@@ -1,12 +1,6 @@
 <script setup lang="ts">
+/** 開始通知は別窓のルートコンポーネントが受け取る。 */
 import { Icon } from "@iconify/vue";
-import { useRouter } from "vue-router";
-
-const router = useRouter();
-
-window.kemosikaApi.onVisualizerStart((options) => {
-  router.replace(`/visualizer/${options.layoutId}`);
-});
 </script>
 
 <template>

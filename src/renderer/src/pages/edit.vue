@@ -51,6 +51,7 @@ import { showErrorMessage } from "@/services/message";
 import router from "@/router";
 import { useViewport } from "@/composables/edit/useViewport";
 import { workBackground } from "@/composables/edit/viewport";
+import InputTest from "@/components/pages/edit/InputTest.vue";
 import StudioBar from "@/components/pages/edit/StudioBar.vue";
 import StudioLayout from "@/components/pages/edit/StudioLayout.vue";
 import StudioIcon from "@/components/pages/edit/StudioIcon.vue";
@@ -83,6 +84,8 @@ const store = useStore();
 const modern = route.name === "Studio";
 const menu = ref<"menu" | "settings" | "shortcuts">();
 const panel = ref(false);
+const testing = ref(false);
+const testButton = ref<HTMLButtonElement>();
 type TrayTab = "parts" | "styles" | "images" | "background";
 const tray = ref<TrayTab>("parts");
 const collapsed = ref(false);
@@ -104,7 +107,11 @@ const done = () => {
   void router.push({ name: "Index", query: { layoutId: store.activeLayout?.id } });
 };
 
-const { showSave, cancelLeave, retrySave, awaitSave } = useEditorExit(() => beforeTrialLeave());
+const { showSave, cancelLeave, retrySave, awaitSave } = useEditorExit(() => {
+  testing.value = false;
+  return beforeTrialLeave();
+});
+watch(showSave, visible => { if (visible) testing.value = false; });
 const { addKey, addMouse } = useEditLayout();
 const { updateItemByKey, canPaste } = useEditItemByKey();
 const asideTab = ref<"layers" | "settings">("settings");
@@ -399,6 +406,19 @@ const {
   collapsed.value = previousTray.collapsed;
   updateSelectionFrame();
 }, notify);
+
+/** 未確定の試着から直接テストする場合も、試着を解決してから出力する。 */
+const beginTest = async () => {
+  if (recording.value || labelDraft.value || showSave.value || !await beforeTrialLeave()) return;
+  dismiss();
+  testing.value = true;
+};
+
+/** 表示倍率やパンを作り直さず、元の操作ボタンにフォーカスを戻す。 */
+const endTest = () => {
+  testing.value = false;
+  void nextTick(() => testButton.value?.focus({ preventScroll: true }));
+};
 
 /** 以前のトレイとプロパティを保持し、試着を離れる操作だけを確認する。 */
 const showTab = async (tab: TrayTab) => {
@@ -823,7 +843,7 @@ const onDeleteLayout = async () => {
 
 /** 編集で扱うキーだけを引き受け、ウィンドウの終了や Tab 移動を妨げない。 */
 const onKeyDown = (e: KeyboardEvent) => {
-  if (e.isComposing || recording.value || aligning.value || labelDraft.value || showSave.value || showImageDialog.value || menu.value || actionsOpen.value ||
+  if (e.isComposing || testing.value || recording.value || aligning.value || labelDraft.value || showSave.value || showImageDialog.value || menu.value || actionsOpen.value ||
     document.querySelector(".editor-dialog, .el-popper:not([aria-hidden='true']) [role='listbox']")) return;
   if (trial.value) {
     if (e.key === "Escape") finishTrial();
@@ -1040,7 +1060,7 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <component :is="modern ? StudioLayout : ConfigLayout" :panel="panel" :shelved="!!trial || recording">
+  <component :is="modern ? StudioLayout : ConfigLayout" :panel="panel" :shelved="!!trial || recording" :inert="testing">
     <template #header>
       <StudioBar v-if="modern" :name="layout?.name" :editable="!recording" @menu="openMenu">
         <button v-if="store.saveStatus === 'failed'" class="studio-button failure" @click="showSave = true">未保存・再試行</button>
@@ -1051,6 +1071,9 @@ onUnmounted(() => {
         <span class="bar-divider" />
         <button class="studio-button" :disabled="recording" :aria-pressed="panel && !trial && !recording" @click="togglePanel">
           <StudioIcon :name="panel ? 'selectedLayers' : 'layers'" />レイヤー
+        </button>
+        <button ref="testButton" class="studio-button framed input-test" :disabled="recording || !!labelDraft" @click="beginTest">
+          <StudioIcon name="inputTest" />入力テスト
         </button>
         <button class="studio-button primary done" :disabled="recording" @click="done">完了</button>
       </StudioBar>
@@ -1323,6 +1346,7 @@ onUnmounted(() => {
       </ElDialog>
     </template>
   </component>
+  <InputTest v-if="testing && layout" :layout="layout" from-editor @close="endTest" @done="testing = false; done()" />
   <ImageLibrary v-if="library && layout" :context="imageContext" :original="request?.original" :reset="request?.reset"
     :browse="!request" :initial="library.input" :upload="library.upload" @close="closeLibrary" @choose="chooseAsset">
     <template v-if="request" #default="{ id }">
@@ -1398,6 +1422,10 @@ onUnmounted(() => {
   }
 }
 .bar-divider { width: 1px; height: 24px; background: var(--line); margin: 0 4px; }
+@media (max-width: 1080px) {
+  .studio .studio-button.input-test { padding: 0 8px; }
+  .studio .bar-divider { margin: 0; }
+}
 .studio-button.done { min-width: 72px; }
 .studio-button.failure { color: var(--danger); font-size: 13px; padding: 0 8px; }
 .intro {
