@@ -4,6 +4,7 @@ import { computed, ref } from "vue";
 import { useResizeObserver } from "@vueuse/core";
 import type { LayoutData } from "@shared/types";
 import { workBackground, type WorkSurface } from "@/composables/edit/viewport";
+import DecorationImage from "@/components/DecorationImage.vue";
 import KeyboardButton from "@/components/KeyboardButton.vue";
 import Mouse from "@/components/Mouse.vue";
 
@@ -31,6 +32,7 @@ const style = computed(() => {
     <div class="scene" :style="style" inert>
       <template v-for="item in layout.keys" :key="item.id">
         <KeyboardButton v-if="item.type === 'key'" :key-data="item" :is-down="pressed" />
+        <DecorationImage v-else-if="item.type === 'decoration'" :item="item" />
         <Mouse v-else :data="item" />
       </template>
     </div>
@@ -39,6 +41,8 @@ const style = computed(() => {
 
 <style scoped lang="scss">
 .sample { position: relative; width: 100%; height: 100%; overflow: hidden; border-radius: 8px; }
+/* 原寸で四辺を合成してから縮小し、境界の透けを防ぐ。 */
+.scene:has(:deep(.is-sliced)) { will-change: transform; }
 .scene {
   position: absolute;
   top: 50%;

@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 import type { DisplayFrame } from "../../shared/browserDisplay";
+import { decoratedLayout, emptyLayout, sampleDecoration } from "../fixtures/editorLayouts.ts";
 import { parseLayoutData } from "../validation.ts";
 import { createProjector, projectLayout } from "./projectView.ts";
 
@@ -115,4 +116,33 @@ test("a browser frame keeps the common Shift and label after one side is release
     { lit: [], shifted: [] }
   ]);
   stream.dispose();
+});
+
+test("N11: decorations retain their z-order but never publish names, bindings, IDs or input history", () => {
+  const data = decoratedLayout();
+  const { view, sources, buttons } = projectLayout(data);
+  assert.equal(view.items.length, data.keys.length);
+  assert.equal(view.items[0].type, "decoration");
+  const decoration = view.items.at(-2);
+  assert.deepEqual(decoration, {
+    type: "decoration", x: 554, y: 100, width: 108, height: 94, rotation: 0, image: sources.get("private-image")
+  });
+  assert.equal(sources.get("private-image"), "a0");
+  assert.doesNotMatch(JSON.stringify(view), /private|おやすみ|codeMap|qa-game|\.svg/);
+  const frames: string[] = [];
+  const locks = () => ({ capsLock: false, numLock: false, scrollLock: false, revision: 0 });
+  const active = createProjector(data, buttons, locks, frame => frames.push(JSON.stringify(frame.lit)));
+  active.input({ kind: "key", action: "pressed", keycode: 17 });
+  active.input({ kind: "key", action: "released", keycode: 17 });
+  assert.deepEqual(frames, ["[]", "[1]", "[]"]);
+  active.dispose();
+
+  const only = { ...emptyLayout(), keys: [sampleDecoration()] };
+  const states: DisplayFrame[] = [];
+  const projector = createProjector(only, projectLayout(only).buttons, locks, frame => states.push(frame));
+  projector.input({ kind: "key", action: "pressed", keycode: 57 });
+  projector.input({ kind: "mouse-button", action: "pressed", button: 1 });
+  projector.input({ kind: "mouse-move", x: 27, y: 49 });
+  assert.deepEqual(states, [{ lit: [], shifted: [] }]);
+  projector.dispose();
 });

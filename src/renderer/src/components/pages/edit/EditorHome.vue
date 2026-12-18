@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /** ホームでは元の配列と編集可能なコピーを区別し、別窓への出力を開始する。 */
-import { nextTick, ref, watch } from "vue";
+import { computed, nextTick, ref, watch } from "vue";
 import type { LayoutData } from "@shared/types";
 import { useStore } from "@/store";
 import BrowserDisplayDialog from "@/components/BrowserDisplayDialog.vue";
@@ -22,6 +22,7 @@ const props = defineProps<{
   busy: boolean;
   importing: boolean;
   importOpen: boolean;
+  importError: string;
   error: string;
 }>();
 const emit = defineEmits<{
@@ -69,11 +70,13 @@ const receive = (source: File) => {
 /** フォルダーと複数項目のエラーは従来の読み込み処理に任せる。 */
 const dropped = (event: DragEvent) => {
   over.value = false;
+  if (props.importing) return;
   if (event.dataTransfer?.files.length === 1) receive(event.dataTransfer.files[0]);
   else emit("drop", event);
 };
 const activeRow = ref<HTMLElement>();
-watch(() => props.layout?.id, () => {
+// 編集から戻ったときは選択が先に確定しているため、一覧が描画された時点でも追従する。
+watch([activeRow, () => props.layout?.id], () => {
   testing.value = false;
   dialog.value = undefined;
   activeRow.value?.querySelector("[aria-current=true]")?.scrollIntoView({ block: "nearest" });
@@ -88,6 +91,13 @@ const editOrCopy = () => {
     dialog.value = "copy";
   }
 };
+
+/** 飾りを含む原本はそのままに、明示的に選んだ場合だけ旧版向けのコピーを作成する。 */
+const compatibleCopy = computed(() => {
+  const source = props.layout;
+  if (!source?.keys.some(item => item.type === "decoration")) return;
+  return { ...source, keys: source.keys.filter(item => item.type !== "decoration") };
+});
 
 /** 同じファイルを選び直せるようにリセットする。 */
 const pick = () => {
@@ -173,7 +183,8 @@ const pick = () => {
       <ElButton type="primary" @click="registered = ''; emit('import',false)">閉じる</ElButton>
     </template>
   </EditorDialog>
-  <EditorDialog v-else-if="importOpen" :icon="download" title="レイアウトを読み込む" context="レイアウト全体"
+  <EditorDialog v-else-if="importOpen" :icon="download" :busy="importing"
+    :title="importError ? 'レイアウトを読み込めません' : 'レイアウトを読み込む'" context="レイアウト全体"
     @cancel="!importing && emit('import', false)">
     <div class="studio-group">
       <button class="drop studio-button" :class="{ over }" data-testid="layout-import-drop-area"
@@ -182,8 +193,9 @@ const pick = () => {
         <StudioIcon name="folder" />レイアウトをここにドロップ
         <small>.kemosika-layout / .zip またはフォルダーを1つ選択</small>
       </button>
-      <input ref="fileInput" hidden type="file" accept=".kemosika-layout,.zip" @change="pick" />
-      <div class="studio-info">配置・入力と画像をまとめて読み込みます。<br />スタイルだけを読み込むときは、マイスタイルを開きます。</div>
+      <input ref="fileInput" hidden type="file" accept=".kemosika-layout,.zip,.kemosika-style" @change="pick" />
+      <p v-if="importError" role="alert" class="studio-error">{{ importError }}</p>
+      <div v-else class="studio-info">配置・入力と画像をまとめて読み込みます。<br />スタイルだけを読み込むときは、マイスタイルを開きます。</div>
       <button class="studio-button row" :disabled="importing" @click="reader = {}">
         <StudioIcon name="palette" />スタイルを読み込む<small>マイスタイル</small><StudioIcon name="right" />
       </button>
@@ -191,7 +203,7 @@ const pick = () => {
     <template #footer>
       <ElButton text :disabled="importing" @click="emit('import', false)">キャンセル</ElButton>
       <ElButton :disabled="importing" @click="emit('directory')">フォルダーを選択</ElButton>
-      <ElButton type="primary" :loading="importing" @click="fileInput?.click()">ファイルを選択</ElButton>
+      <ElButton type="primary" :loading="importing" @click="fileInput?.click()">{{ importError ? "選び直す" : "ファイルを選択" }}</ElButton>
     </template>
   </EditorDialog>
   <EditorDialog v-if="dialog === 'export' && layout" :icon="upload" title="レイアウトを書き出す"
@@ -199,11 +211,14 @@ const pick = () => {
     <div class="studio-group">
       <LayoutSample :layout="layout" class="small-sample" />
       <b>出力サイズ　{{ layout.width }} × {{ layout.height }} px</b>
-      <div class="studio-info">配置と入力の割り当て、使用中の画像をまとめて書き出します。編集中だけの非表示や選択状態は含めません。</div>
+      <div v-if="compatibleCopy" class="studio-info">飾りを含む形式4で書き出します。旧版で使う場合は、飾りなしのコピーを作ってから書き出してください。元のレイアウトは残ります。</div>
+      <div v-else class="studio-info">配置と入力の割り当て、使用中の画像をまとめて書き出します。編集中だけの非表示や選択状態は含めません。</div>
     </div>
     <template #footer>
       <ElButton text @click="dialog = undefined">キャンセル</ElButton>
-      <ElButton type="primary" @click="dialog = undefined; emit('export')">書き出す</ElButton>
+      <ElButton v-if="compatibleCopy" :disabled="busy"
+        @click="emit('create', compatibleCopy, layout.name.slice(0, 9990) + '（飾りなし）')">飾りなしで複製</ElButton>
+      <ElButton type="primary" :disabled="busy" @click="dialog = undefined; emit('export')">書き出す</ElButton>
     </template>
   </EditorDialog>
   <EditorDialog v-if="error" title="書き出せませんでした" @cancel="emit('clearError')">
@@ -245,7 +260,7 @@ const pick = () => {
     width: 100%; height: 44px; background: #f5f7fa; margin: 4px 0; font-size: 14px;
     &[aria-current=true] { background: var(--soft); }
   }
-  nav button.entry { padding: 0 12px; justify-content: flex-start; }
+  nav button.entry { padding: 0 12px; justify-content: flex-start; scroll-margin-block: 4px; }
   .entry span, h1 { white-space: nowrap; text-overflow: ellipsis; overflow: hidden; }
   summary { padding: 8px 0; cursor: pointer; color: var(--muted); font-size: 13px; }
   .heading, .actions, .state, .outputs { display: flex; align-items: center; gap: 12px; }

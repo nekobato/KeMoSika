@@ -209,7 +209,8 @@ const startPointerDrag = (event: PointerEvent, itemId: string) => {
             <span class="item-meta" :title="hints.get(item.id)">{{ hints.get(item.id) }}</span>
           </template>
           <template v-else>
-          <img v-if="item.type === 'mouse'" src="@/assets/inspector/mouseMuted.svg?url" alt="" />
+          <ItemThumbnail v-if="item.type === 'decoration'" :item="item" />
+          <img v-else-if="item.type === 'mouse'" src="@/assets/inspector/mouseMuted.svg?url" alt="" />
           <img v-else-if="selectedItemIdSet.has(item.id)" src="@/assets/inspector/keySelected.svg?url" alt="" />
           <img v-else src="@/assets/inspector/keyMuted.svg?url" alt="" />
           <span class="item-copy">

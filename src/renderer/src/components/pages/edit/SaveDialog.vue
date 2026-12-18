@@ -4,7 +4,7 @@ import EditorDialog from "./EditorDialog.vue";
 import retry from "@/assets/editor/retry.svg?url";
 import check from "@/assets/editor/check.svg?url";
 
-defineProps<{ name?: string; failed: boolean }>();
+defineProps<{ name?: string; failed: boolean; advice?: string }>();
 defineEmits<{ cancel: []; retry: [] }>();
 </script>
 
@@ -13,7 +13,7 @@ defineEmits<{ cancel: []; retry: [] }>();
     :icon="failed ? retry : check" :context="name" @cancel="$emit('cancel')">
     <div v-if="failed" role="alert" class="save-error">
       <img src="@/assets/editor/saveFolder.svg?url" alt="" />
-      保存先に書き込めません。空き容量やアクセス権を確認して、もう一度お試しください。
+      {{ advice ?? "保存先に書き込めません。空き容量やアクセス権を確認して、もう一度お試しください。" }}
     </div>
     <div v-else class="save-pending" role="status">
       変更を保存しています…

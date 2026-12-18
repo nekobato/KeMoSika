@@ -2,16 +2,17 @@
 import type { LayoutData, LayoutItemData, LayoutItemImage, MouseButtonName } from "@shared/types";
 import type { KeyImageType, MouseRingImageType } from "@/types/app";
 import { replaceKeyImage } from "../../../../shared/keyAppearance.ts";
+import { DECORATION_IMAGES } from "../../../../shared/imageAssets.ts";
 import { imageLabel } from "../../../../shared/imageInput.ts";
 import { mouseButtonDefinitions } from "../../utils/mouseButtons.ts";
 
 export type MouseSlot = "mouseDefault" | MouseRingImageType | `${MouseButtonName}Active`;
-export type ItemSlot = KeyImageType | MouseSlot;
+export type ItemSlot = KeyImageType | MouseSlot | "decoration";
 export type ImageSlot = ItemSlot | "background";
 export type ImageRequest = { layoutId: string; itemId?: string; slot: ImageSlot; original: string; reset: boolean };
 
 export const imageTitles: Record<ImageSlot, string> = {
-  background: "背景画像", keyDefault: "通常", keyActive: "押したとき", mouseDefault: "本体画像",
+  decoration: "飾りの画像", background: "背景画像", keyDefault: "通常", keyActive: "押したとき", mouseDefault: "本体画像",
   ring: "リング画像", pointer: "ポインター画像", leftActive: "左ボタン", rightActive: "右ボタン",
   middleActive: "中央ボタン", x1Active: "X1", x2Active: "X2"
 };
@@ -27,6 +28,8 @@ const bundledNames: Record<string, string> = {
 /** 登録名、既定素材の和名、従来ファイル名の順で表示する。 */
 export const assetName = (item: LayoutItemImage): string => {
   if (item.label) return item.label;
+  const decoration = DECORATION_IMAGES.find(image => item.id === image.id);
+  if (decoration) return decoration.label;
   if (Object.prototype.hasOwnProperty.call(bundledNames, item.id)) return bundledNames[item.id];
   const button = mouseButtonDefinitions.find(({ name }) => item.id.startsWith("default_mouse_generated_" + name + "_"));
   return button ? imageTitles[`${button.name}Active`] : imageLabel(item.fileName);
@@ -57,6 +60,7 @@ export const captureImageRequest = (layout: LayoutData, item: LayoutItemData | u
     if (item.type !== "key") return;
     return { ...target, original: item.images[slot], reset: Boolean(item.appearance?.nineSlice?.[slot]) };
   }
+  if (slot === "decoration" && item.type === "decoration") return { ...target, original: item.image, reset: false };
   if (item.type !== "mouse") return;
   const button = mouseButtonDefinitions.find(({ name }) => name + "Active" === slot);
   const original = slot === "mouseDefault" ? item.images.mouseDefault
@@ -74,7 +78,9 @@ export const matchesImageRequest = (request: ImageRequest, layout?: LayoutData, 
 };
 
 /** 置換後の見本と確定処理に同じ画像合成を使う。 */
-export const withImage = (item: LayoutItemData, slot: ImageSlot, id: string): LayoutItemData => {
+export const withImage = (item: LayoutItemData, slot: ImageSlot, id: string, name?: string): LayoutItemData => {
+  if (item.type === "decoration") return slot === "decoration" && id && id !== item.image
+    ? { ...item, image: id, name: name || item.name } : item;
   if (item.type === "key") return slot === "keyDefault" || slot === "keyActive" ? replaceKeyImage(item, slot, id) : item;
   if (slot === "mouseDefault") return { ...item, images: { ...item.images, mouseDefault: id } };
   if (slot === "ring" || slot === "pointer") {

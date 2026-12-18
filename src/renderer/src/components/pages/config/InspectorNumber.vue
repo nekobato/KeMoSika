@@ -55,12 +55,17 @@ const commit = (): void => {
  * IME が Enter の押下を処理した場合は変換確定後のキー解放で確定する。
  */
 const onKey = (event: KeyboardEvent): void => {
+  // 変換や数値の取消を、背後のダイアログを閉じる操作と重ねない。
+  if (event.key === "Escape" && (event.isComposing || draft.value !== undefined)) event.stopPropagation();
   if (event.isComposing || drag.value) return;
   const input = event.target;
   if (!(input instanceof HTMLInputElement)) return;
   if (event.key === "Escape" || event.key === "Enter") {
     event.preventDefault();
-    if (event.key === "Escape") draft.value = undefined;
+    if (event.key === "Escape" && draft.value !== undefined) {
+      draft.value = undefined;
+      if (input.closest("[role='dialog']")) return;
+    }
     input.blur();
   } else if (event.key === "ArrowUp" || event.key === "ArrowDown") {
     event.preventDefault();

@@ -16,7 +16,7 @@ import {
 } from "./image-files.ts";
 
 export const layoutExportAppName = "KeMoSika";
-export const layoutExportSchemaVersion = 3;
+export const layoutExportSchemaVersion = 4;
 export const layoutExportExtension = ".kemosika-layout";
 const zipMtime = new Date("1980-01-01T00:00:00.000Z");
 const imageIdPattern = /^[a-zA-Z0-9_-]+$/;
@@ -32,7 +32,7 @@ export type LayoutExportImageFile = {
 };
 
 export type LayoutExportManifest = {
-  schemaVersion: 1 | 2 | typeof layoutExportSchemaVersion;
+  schemaVersion: 1 | 2 | 3 | typeof layoutExportSchemaVersion;
   app: typeof layoutExportAppName;
   exportedAt: string;
   layout: {
@@ -150,6 +150,8 @@ const normalizeLayoutForExport = (layout: LayoutData): LayoutData => ({
       return normalizeKeyboardKeyAppearance(item);
     }
 
+    if (item.type === "decoration") return item;
+
     return {
       ...item,
       buttonOverlays: Object.fromEntries(
@@ -177,6 +179,11 @@ const collectLayoutItemImageIds = (
     return;
   }
 
+  if (item.type === "decoration") {
+    if (!item.image) throw new Error("飾りの画像がありません。画像を選び直してください。");
+    addImageId(item.image);
+    return;
+  }
   collectMouseImageIds(item, addImageId);
 };
 
@@ -243,7 +250,7 @@ const resolveReferencedImages = async (
   const missingImageIds = imageIds.filter((_, index) => !resolvedImages[index]);
 
   if (missingImageIds.length) {
-    throw new Error(`Missing layout images: ${missingImageIds.join(", ")}`);
+    throw new Error("使用中の画像が見つかりません。画像を選び直してから書き出してください。");
   }
 
   return resolvedImages.filter(
@@ -251,19 +258,22 @@ const resolveReferencedImages = async (
   );
 };
 
-/**
- * Creates the archive manifest metadata.
- */
+/** 以前と同じ入力には同じ形式を使い、飾りを含むものだけを形式4にする。 */
+const exportVersion = (layout: LayoutData, images: LayoutExportImageFile[]): LayoutExportManifest["schemaVersion"] => {
+  if (layout.keys.some(item => item.type === "decoration")) return layoutExportSchemaVersion;
+  if (layout.keys.some(item => item.type === "key" && (
+    item.appearance?.type === "standard" || Object.keys(item.appearance?.nineSlice ?? {}).length > 0
+  ))) return 3;
+  return images.some(image => image.fileName.endsWith(".svg")) ? 2 : 1;
+};
+
+/** 書き出し対象の画像と配置数を記録する。 */
 const createManifest = (
   layout: LayoutData,
   images: LayoutExportImageFile[],
   exportedAt: Date
 ): LayoutExportManifest => ({
-  schemaVersion: layout.keys.some((item) => item.type === "key" && (
-    item.appearance?.type === "standard" || Object.keys(item.appearance?.nineSlice ?? {}).length > 0
-  ))
-    ? layoutExportSchemaVersion
-    : images.some((image) => image.fileName.endsWith(".svg")) ? 2 : 1,
+  schemaVersion: exportVersion(layout, images),
   app: layoutExportAppName,
   exportedAt: exportedAt.toISOString(),
   layout: {
