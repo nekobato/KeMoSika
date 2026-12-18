@@ -2,7 +2,7 @@
 import { computed, ref, watch } from "vue";
 import type { NineSliceInsets } from "@shared/types";
 import { getStoredImageSource } from "@shared/imageAssets";
-import { clampNineSliceInsets, MAX_NINE_SLICE_INSET, type ImageDimensions } from "@shared/keyAppearance";
+import { clampNineSliceInsets, initialInsets, insetLimit, type ImageDimensions } from "@shared/keyAppearance";
 import KeyboardKeySurface from "@/components/KeyboardKeySurface.vue";
 import InspectorNumber from "./InspectorNumber.vue";
 
@@ -61,9 +61,7 @@ const onLoad = (event: Event): void => {
 const toggle = (enabled: boolean | string | number): void => {
   if (!enabled) { emit("update:modelValue", undefined); return; }
   if (!dimensions.value) return;
-  const horizontal = Math.min(12, Math.floor(dimensions.value.width / 4));
-  const vertical = Math.min(12, Math.floor(dimensions.value.height / 4));
-  emit("update:modelValue", { top: vertical, right: horizontal, bottom: vertical, left: horizontal });
+  emit("update:modelValue", initialInsets(dimensions.value));
 };
 /** 一辺の編集を反映する。 */
 const updateInset = (edge: keyof NineSliceInsets, value: number | null | undefined): void => {
@@ -73,9 +71,7 @@ const updateInset = (edge: keyof NineSliceInsets, value: number | null | undefin
 /** 伸縮可能な中央領域を1px以上残す。 */
 const maxInset = (edge: keyof NineSliceInsets): number => {
   if (!dimensions.value || !modelValue) return 0;
-  const opposite = { top: "bottom", right: "left", bottom: "top", left: "right" } as const;
-  const size = edge === "top" || edge === "bottom" ? dimensions.value.height : dimensions.value.width;
-  return Math.max(0, Math.min(MAX_NINE_SLICE_INSET, size - 1 - modelValue[opposite[edge]]));
+  return insetLimit(dimensions.value, modelValue, edge);
 };
 </script>
 

@@ -2,6 +2,7 @@
 /** 保存する背景と編集画面だけに適用する背景を別々に操作する。 */
 import { computed, ref } from "vue";
 import type { LayoutData } from "@shared/types";
+import { assetName } from "@/composables/edit/imageRequest";
 import { useStore } from "@/store";
 import type { WorkSurface } from "@/composables/edit/viewport";
 import InspectorColor from "@/components/pages/config/InspectorColor.vue";
@@ -19,7 +20,10 @@ const imageMode = ref(Boolean(props.layout.background.image));
 const preview = ref(false);
 const copied = ref("");
 const error = ref("");
-const imageName = computed(() => store.images.find(item => item.id === props.layout.background.image)?.fileName);
+const imageName = computed(() => {
+  const image = store.images.find(item => item.id === props.layout.background.image);
+  return image && assetName(image);
+});
 
 /** 作業色を保持したまま、更新した出力設定だけを保存する。 */
 const patch = (change: Partial<LayoutData["background"]>) => {
@@ -75,7 +79,7 @@ const copyColor = async () => {
     <div class="studio-group">
       <LayoutSample :layout="layout" class="output-sample" />
       <button class="studio-button row" @click="copyColor">背景色<small>{{ layout.background.color }}</small><StudioIcon name="copy" /></button>
-      <button class="studio-button row" @click="preview = false; emit('chooseImage')">背景画像<small>{{ imageName || "未設定" }}</small><StudioIcon name="right" /></button>
+      <button class="studio-button row" @click="emit('chooseImage')">背景画像<small>{{ imageName || "未設定" }}</small><StudioIcon name="right" /></button>
       <div class="studio-info">背景色の上に画像を重ねます。編集用の白・黒は出力されません。</div>
     </div>
     <template #footer>
