@@ -53,6 +53,7 @@ export const replaceKeyImage = (
   imageId: string
 ): KeyboardKeyData => {
   const appearance = resolveKeyAppearance(key);
+  if (appearance.type === "image" && resolveKeyboardKeyImages(key.images)[state] === imageId) return key;
   const nineSlice = { ...appearance.nineSlice };
   delete nineSlice[state];
   return {
@@ -60,6 +61,20 @@ export const replaceKeyImage = (
     images: { ...resolveKeyboardKeyImages(key.images), [state]: imageId },
     appearance: { ...appearance, type: "image", nineSlice }
   };
+};
+
+/** 従来の初期値を全ての四辺エディタで共有する。 */
+export const initialInsets = ({ width, height }: ImageDimensions): NineSliceInsets => {
+  const horizontal = Math.min(12, Math.floor(width / 4));
+  const vertical = Math.min(12, Math.floor(height / 4));
+  return { top: vertical, right: horizontal, bottom: vertical, left: horizontal };
+};
+
+/** 一辺だけを調整し、反対側の指定を変えずに中央を1 px 残す。 */
+export const insetLimit = (dimensions: ImageDimensions, insets: NineSliceInsets, edge: keyof NineSliceInsets): number => {
+  const opposite = { top: "bottom", right: "left", bottom: "top", left: "right" } as const;
+  const size = edge === "top" || edge === "bottom" ? dimensions.height : dimensions.width;
+  return Math.max(0, Math.min(MAX_NINE_SLICE_INSET, size - 1 - insets[opposite[edge]]));
 };
 
 /** Keep a non-empty source center, including when a different image is loaded. */

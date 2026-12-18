@@ -16,6 +16,7 @@ export type ConfigData = {
 };
 
 export type ImageSaveBufferInput = {
+  label?: string;
   buffer: ArrayBuffer | Uint8Array;
 };
 

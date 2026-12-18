@@ -12,12 +12,12 @@ import type {
   LayoutItemData
 } from "@shared/types";
 import { mouseButtonNames } from "./mouse-buttons.ts";
+import { maxImageBufferBytes } from "../shared/imageInput.ts";
 import { imageFileNamePattern } from "../shared/imageAssets.ts";
 import { MAX_NINE_SLICE_INSET, resolveKeyAppearance } from "../shared/keyAppearance.ts";
 
 const maxIdLength = 128;
 const maxTextLength = 10_000;
-const maxImageBufferBytes = 10 * 1024 * 1024;
 const maxImportArchiveBufferBytes = 100 * 1024 * 1024;
 const maxCanvasSize = 4096;
 const defaultBackground: LayoutData["background"] = {
@@ -130,6 +130,7 @@ function assertImageRecord(
 ): asserts value is ConfigData["images"][number] {
   assertPayload(isRecord(value), `${fieldName} must be an object`);
   assertString(value.id, `${fieldName}.id`, maxIdLength);
+  if (value.label !== undefined) assertString(value.label, `${fieldName}.label`, 256);
   assertImageFileName(value.fileName, `${fieldName}.fileName`);
 }
 
@@ -516,6 +517,7 @@ export function parseImageSaveBufferInput(
     "image buffer exceeds the maximum size"
   );
 
+  if (payload.label !== undefined) assertString(payload.label, "image.label", 256);
   return payload as ImageSaveBufferInput;
 }
 

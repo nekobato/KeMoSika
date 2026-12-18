@@ -8,6 +8,10 @@ import { useStore } from "@/store";
 import LayerPanel from "./LayerPanel.vue";
 import StudioIcon from "./StudioIcon.vue";
 import ItemThumbnail from "./ItemThumbnail.vue";
+import type { ItemSlot } from "@/composables/edit/imageRequest";
+import { matchCode } from "@/utils/keyCodes";
+import MouseProperties from "./MouseProperties.vue";
+import KeySkin from "./KeySkin.vue";
 import KeyBinding from "./KeyBinding.vue";
 import KeyLettering from "./KeyLettering.vue";
 import TextColor from "./TextColor.vue";
@@ -33,15 +37,20 @@ const emit = defineEmits<{
   background: [];
   refresh: [];
   label: [draft?: KeyboardKeyData];
+  image: [slot: ItemSlot];
   message: [value: string];
 }>();
 const store = useStore();
 const properties = ref<HTMLElement>();
-const keyTab = ref<"入力" | "文字" | "配置">("入力");
+const space = computed(() => {
+  const matches = props.layout.keys.filter(item => item.type === "key" && item.codeMap.length === 1 && matchCode(item.codeMap[0]) === "Space");
+  return matches.length === 1 ? matches[0].id : undefined;
+});
+const keyTab = ref<"入力" | "文字" | "外観" | "配置">("入力");
 const lettering = computed(() => props.selected.filter((item): item is KeyboardKeyData => item.type === "key" && !!item.text));
 
 /** レイアウトと個別対象が変わっていないときだけ確定する。 */
-const changeKey = (updated: KeyboardKeyData, message?: string) => {
+const changeItem = (updated: LayoutItemData, message?: string) => {
   if (props.detail?.id !== updated.id || !store.updateItem(props.layout.id, updated)) return;
   if (message) emit("message", message);
 };
@@ -148,17 +157,22 @@ const move = (patch: Partial<Geometry>, save: boolean) => {
       <div v-else :key="detail.id" class="studio-group">
         <template v-if="detail.type === 'key'">
           <div class="studio-switch property-tabs">
-            <button v-for="tab in (['入力', '文字', '配置'] as const)" :key="tab" :aria-pressed="keyTab === tab" @click="keyTab = tab">{{ tab }}</button>
+            <button v-for="tab in (['入力', '文字', '外観', '配置'] as const)" :key="tab" :aria-pressed="keyTab === tab" @click="keyTab = tab">{{ tab }}</button>
           </div>
-          <KeyBinding v-if="keyTab === '入力'" :item="detail" @change="changeKey" @label="emit('label', $event)">
+          <KeyBinding v-if="keyTab === '入力'" :item="detail" @change="changeItem" @label="emit('label', $event)">
             <GeometryFields :value="{ x: detail.x, y: detail.y }" @preview="move($event, false)" @change="move($event, true)" />
             <button class="studio-button size" @click="keyTab = '配置'">サイズ<small>{{ detail.width }} × {{ detail.height }} px</small><StudioIcon name="right" /></button>
           </KeyBinding>
-          <KeyLettering v-if="keyTab === '文字'" :item="detail" @change="changeKey" @preview="Object.assign(detail, $event)" />
+          <KeySkin v-if="keyTab === '外観'" :item="detail" @change="changeItem" @image="emit('image', $event)" />
+          <KeyLettering v-if="keyTab === '文字'" :item="detail" @change="changeItem" @preview="Object.assign(detail, $event)" />
+          <div v-show="keyTab === '配置'">
+            <PositionControls :item="detail" @preview="move($event, false)" @change="move($event, true)" />
+          </div>
         </template>
-        <div v-show="detail.type !== 'key' || keyTab === '配置'">
+        <MouseProperties v-else :item="detail" :space="space" @image="emit('image', $event)" @change="changeItem"
+          @range="emit('range', $event)" @preview="Object.assign(detail, $event)">
           <PositionControls :item="detail" @preview="move($event, false)" @change="move($event, true)" />
-        </div>
+        </MouseProperties>
         <button v-if="!multiple && wasd.includes(detail.id)" class="studio-button framed" @click="emit('range', wasd)">WASD を選択</button>
       </div>
     </section>

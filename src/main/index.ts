@@ -15,6 +15,7 @@ import { EventType, UiohookKey, uIOhook } from "uiohook-napi";
 import * as store from "./store";
 import { initSentry } from "./utils/sentry";
 import { getAppSettings, setErrorReportingEnabled } from "./settings";
+import { imageLabel, inputFormat } from "../shared/imageInput.ts";
 import { deleteImage, imagePath, saveImageBuffer } from "./utils/image";
 import { listSystemFonts } from "./utils/font";
 import { nanoid } from "nanoid/non-secure";
@@ -535,9 +536,13 @@ app
 
     handleRendererInvoke("image:save-buffer", async (_, payload) => {
       const data = parseImageSaveBufferInput(payload);
+      const input = data.buffer;
+      const bytes = input instanceof ArrayBuffer ? new Uint8Array(input)
+        : new Uint8Array(input.buffer, input.byteOffset, input.byteLength);
+      if (!inputFormat(bytes)) throw new Error("PNG、JPEG、SVG の画像を選び直してください。");
       const id = nanoid();
       const fileName = saveImageBuffer(id, data.buffer);
-      store.createImage(id, fileName);
+      store.createImage(id, fileName, data.label ? imageLabel(data.label) : undefined);
       return { id, fileName };
     });
 

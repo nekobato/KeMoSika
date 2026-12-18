@@ -130,6 +130,8 @@ export type LayoutData = {
 };
 
 export type LayoutItemImage = {
+  /** 一覧の表示に限って使う元の画像名。 */
+  label?: string;
   id: string;
   fileName: string;
 };

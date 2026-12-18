@@ -239,7 +239,8 @@ const schema: Schema<ConfigSchema> = {
         },
         fileName: {
           type: "string"
-        }
+        },
+        label: { type: "string", maxLength: 256 }
       },
       required: ["id", "fileName"]
     }
@@ -294,9 +295,10 @@ export const deleteLayout = (id: string) => {
   store.set("layouts", layouts);
 };
 
-export const createImage = (id: string, fileName: string) => {
+/** 保存名と区別して、元の画像名をライブラリ内だけに残す。 */
+export const createImage = (id: string, fileName: string, label?: string) => {
   const images = store.get("images");
-  images.push({ id, fileName });
+  images.push({ id, fileName, ...(label ? { label } : {}) });
   store.set("images", images);
 };
 

@@ -50,6 +50,12 @@ import StudioLayout from "@/components/pages/edit/StudioLayout.vue";
 import StudioIcon from "@/components/pages/edit/StudioIcon.vue";
 import LayoutMenu from "@/components/pages/edit/LayoutMenu.vue";
 import WorkspaceZoom from "@/components/pages/edit/WorkspaceZoom.vue";
+import ImageLibrary from "@/components/pages/edit/ImageLibrary.vue";
+import ImageTiles from "@/components/pages/edit/ImageTiles.vue";
+import ItemThumbnail from "@/components/pages/edit/ItemThumbnail.vue";
+import LayoutSample from "@/components/pages/edit/LayoutSample.vue";
+import { useStudioImages } from "@/composables/edit/useStudioImages";
+import { withImage } from "@/composables/edit/imageRequest";
 import BackgroundTray from "@/components/pages/edit/BackgroundTray.vue";
 import PartsTray from "@/components/pages/edit/PartsTray.vue";
 import { useEditSelection } from "@/composables/edit/useEditSelection";
@@ -67,10 +73,11 @@ const store = useStore();
 const modern = route.name === "Studio";
 const menu = ref<"menu" | "settings" | "shortcuts">();
 const panel = ref(false);
-const tray = ref<"parts" | "background">("parts");
+const tray = ref<"parts" | "images" | "background">("parts");
 const collapsed = ref(false);
 const tabs = [
   { id: "parts", title: "パーツ", icon: "inactivePieces", active: "pieces" },
+  { id: "images", title: "画像", icon: "picture", active: "activePicture" },
   { id: "background", title: "背景", icon: "background", active: "activeBackground" }
 ] as const;
 
@@ -348,6 +355,8 @@ const updateSelectionFrame = () => {
 };
 
 const actionsOpen = ref(false);
+const { library, request, context: imageContext, button: sampleButton, open: openLibrary, choose: chooseAsset, close: closeLibrary } =
+  useStudioImages(layout, detail);
 const { notice, dismiss, notify, undoNotice } = useEditNotice(selectIds);
 
 /** 選択した項目をトレイ側のボタンからも追加・解除・復元できるようにする。 */
@@ -716,9 +725,6 @@ const onKeyDown = (e: KeyboardEvent) => {
 const openImageDialog = (type: InputImageType) => {
   if (!selectedItemHead.value) return;
 
-  if ((type === "keyDefault" || type === "keyActive") &&
-      selectedKeyHead.value?.appearance?.nineSlice?.[type] &&
-      !window.confirm("画像を変更すると、この画像の9-slice設定がリセットされます。変更しますか？")) return;
   imageSelectionTarget.value = {
     kind: "item",
     itemId: selectedItemHead.value.id,
@@ -765,6 +771,12 @@ const onSelectImage = async ({
     if (item.type === "key") {
       const keyItem = item as KeyboardKeyData;
       if (type === "keyDefault" || type === "keyActive") {
+        if (keyItem.images[type] === imageId) {
+          showImageDialog.value = false;
+          return;
+        }
+        if (keyItem.appearance?.nineSlice?.[type] &&
+          !window.confirm("この画像の四辺の値をリセットして変更しますか？ もう一方の画像の設定は変わりません。")) return;
         Object.assign(keyItem, replaceKeyImage(keyItem, type, imageId));
       }
     } else if (item.type === "mouse") {
@@ -1044,7 +1056,7 @@ onUnmounted(() => {
         @close="togglePanel" @actions="actionsOpen = true" @settings="menu = 'settings'"
         @select="onSelectLayerItem" @range="selectRange" @detail="detailId = $event"
         @toggle="onToggleLayerVisibility" @reorder="onReorderLayers" @refresh="updateSelectionFrame"
-        @label="labelDraft = $event" @message="notify($event, true, selectedItemIds)"
+        @image="openLibrary" @label="labelDraft = $event" @message="notify($event, true, selectedItemIds)"
         @background="showTab('background')" />
     </template>
     <template #tray>
@@ -1057,9 +1069,14 @@ onUnmounted(() => {
           :aria-expanded="!collapsed" @click="collapsed = !collapsed"><StudioIcon name="collapse" /></button>
       </div>
       <div v-if="layout && !collapsed" class="tray-body">
+        <div v-if="tray === 'images'" class="image-tray">
+          <button class="studio-button framed" @click="openLibrary()"><StudioIcon name="plus" />取り込む</button>
+          <ImageTiles v-if="store.images.length" tray :images="store.images" @choose="openLibrary(undefined, $event)" />
+          <small v-else>ライブラリに画像がありません。</small>
+        </div>
         <PartsTray v-if="tray === 'parts'" @place="placePart" />
         <BackgroundTray v-if="tray === 'background'" v-model:surface="surface" :layout="layout"
-          @choose-image="openLayoutBackgroundImageDialog" />
+          @choose-image="openLibrary('background')" />
       </div>
     </template>
     <template #aside>
@@ -1143,6 +1160,14 @@ onUnmounted(() => {
       </ElDialog>
     </template>
   </component>
+  <ImageLibrary v-if="library && layout" :context="imageContext" :original="request?.original" :reset="request?.reset"
+    :browse="!request" :initial="library.input" :upload="library.upload" @close="closeLibrary" @choose="chooseAsset">
+    <template v-if="request" #default="{ id }">
+      <LayoutSample v-if="request.slot === 'background'" class="image-preview" :layout="{ ...layout, background: { ...layout.background, image: id } }" />
+      <ItemThumbnail v-else-if="detail" :item="withImage(detail, request.slot, id)" :size="148"
+        :pressed="request.slot === 'keyActive'" :button="sampleButton" />
+    </template>
+  </ImageLibrary>
   <SelectionActions v-if="actionsOpen" :items="items" :count="selectedItemsCount" :can-paste="canPaste"
     @close="actionsOpen = false" @command="selectionCommand" @range="selectRange" />
   <EditorDialog v-if="notice?.removed" :title="notice.text" :icon="restoreIcon" @cancel="dismiss">
@@ -1228,6 +1253,9 @@ onUnmounted(() => {
   }
   .collapse { margin-left: auto; &[aria-expanded=false] img { transform: rotate(180deg); } }
 }
+.image-tray { display: flex; align-items: center; gap: 8px; padding-left: 20px; min-height: 120px; }
+.image-tray small { color: var(--muted); }
+.image-preview { width: 100%; height: 100%; }
 .tray-body { min-width: 0; }
 .edit-main {
   isolation: isolate;
