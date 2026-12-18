@@ -24,6 +24,12 @@ export const variants = (code: string): string[] => {
   return sides.length ? [...sides, common] : [];
 };
 
+/** 記録中の入力は割り当て専用にし、編集操作やボタンの既定動作に渡さない。 */
+export const consumeRecordingEvent = (event: Pick<KeyboardEvent, "stopImmediatePropagation" | "preventDefault">): void => {
+  event.stopImmediatePropagation();
+  event.preventDefault();
+};
+
 /** 一連の同時押しで同じ物理キーを複数回含めない。 */
 export const pressCode = (state: Capture, event: Pick<KeyboardEvent, "repeat" | "code" | "isComposing">
   & Partial<Pick<KeyboardEvent, "shiftKey" | "ctrlKey" | "metaKey" | "altKey">>): Capture => {
@@ -40,9 +46,12 @@ export const pressCode = (state: Capture, event: Pick<KeyboardEvent, "repeat" | 
   return { held: [...state.held, event.code], codes: [...codes] };
 };
 
-/** 最後のキーが離れたら確認画面へ進める。 */
-export const releaseCode = (state: Capture, code: string): Capture =>
-  ({ ...state, held: state.held.filter(value => value !== code) });
+/** macOS のショートカットで文字キーの keyup が省略された場合も、最後の Meta を離すと記録を終える。 */
+export const releaseCode = (state: Capture, code: string, metaKey = false): Capture => {
+  const metaReleased = !metaKey && modifierAliases.get(code) === "meta";
+  const held = state.held.filter(value => value !== code && (!metaReleased || modifierAliases.has(value)));
+  return { ...state, held, codes: state.codes };
+};
 
 /** 置き換え対象以外と重複する入力は確定させない。 */
 export const bindCodes = (base: Binding, index: number, codes: string[]): Binding | undefined => {
