@@ -1,6 +1,7 @@
 /** 編集中の1件に限定した履歴と、確定順に書き込む自動保存。 */
 import { useManualRefHistory } from "@vueuse/core";
 import { ref } from "vue";
+import { storageMessage } from "../../../../shared/storageAdvice.ts";
 import type { LayoutData } from "@shared/types";
 
 export type SaveStatus = "saved" | "saving" | "failed";
@@ -13,6 +14,7 @@ export const useEditSession = (write: (layout: LayoutData) => Promise<unknown>) 
   const serialized = ref("");
   const history = useManualRefHistory(serialized, { capacity: 50 });
   const status = ref<SaveStatus>("saved");
+  const advice = ref<string>();
   const revision = ref(0);
   const pending: string[] = [];
   let currentId: string | undefined;
@@ -33,6 +35,7 @@ export const useEditSession = (write: (layout: LayoutData) => Promise<unknown>) 
   const drain = (): Promise<boolean> => {
     if (writing) return writing;
     if (!pending.length) return Promise.resolve(true);
+    advice.value = undefined;
     status.value = "saving";
     writing = Promise.resolve().then(async () => {
       try {
@@ -42,7 +45,8 @@ export const useEditSession = (write: (layout: LayoutData) => Promise<unknown>) 
         }
         status.value = "saved";
         return true;
-      } catch {
+      } catch (error) {
+        advice.value = storageMessage(error);
         pending.splice(0, pending.length - 1);
         status.value = "failed";
         return false;
@@ -88,7 +92,7 @@ export const useEditSession = (write: (layout: LayoutData) => Promise<unknown>) 
   const flush = (): Promise<boolean> => writing ?? Promise.resolve(status.value === "saved");
 
   return {
-    begin, commit, restore, flush, retry: drain, status, revision,
+    begin, commit, restore, flush, retry: drain, status, revision, advice,
     canUndo: history.canUndo, canRedo: history.canRedo
   };
 };

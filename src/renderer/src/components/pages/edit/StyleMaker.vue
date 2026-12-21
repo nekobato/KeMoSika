@@ -1,7 +1,7 @@
 <script setup lang="ts">
 /** 画像1枚からマイスタイルを作成する。作成画面を離れるまで編集中のレイアウトに触れない。 */
 import { computed, onBeforeUnmount, provide, ref } from "vue";
-import { maxStyleName, styleExample, type KeyStyle } from "@shared/keyStyles";
+import { initialStyleColor, maxStyleName, styleExample, styleInsets, type KeyStyle } from "@shared/keyStyles";
 import type { KeyboardKeyAppearance, KeyboardKeyImageState, NineSliceInsets } from "@shared/types";
 import { initialInsets } from "@shared/keyAppearance";
 import { displayImageKey, useDisplayImage } from "@/composables/visualizer/useDisplayImage";
@@ -22,7 +22,7 @@ const emit = defineEmits<{ cancel: []; saved: [style: KeyStyle] }>();
 const store = useStore();
 const original = useDisplayImage();
 const name = ref("");
-const color = ref("#173556");
+const color = ref<string>();
 const normal = ref("");
 const separate = ref("");
 const generated = ref("");
@@ -35,6 +35,12 @@ const automaticEdges = ref<NineSliceInsets>();
 const selecting = ref<KeyboardKeyImageState | undefined>("keyDefault");
 const adjusting = ref(false);
 const renaming = ref(false);
+const nameField = ref<HTMLInputElement>();
+const normalButton = ref<HTMLButtonElement>();
+const pressedButton = ref<HTMLButtonElement>();
+const adjustButton = ref<HTMLButtonElement>();
+const controls = { name: nameField, keyDefault: normalButton, keyActive: pressedButton, adjust: adjustButton };
+const returnTo = ref<keyof typeof controls>("name");
 const busy = ref(false);
 const generating = ref(false);
 const error = ref("");
@@ -48,18 +54,26 @@ const styleData = computed<KeyStyle>(() => {
   const slices: Edges = {};
   if (enabled.value && edges.value.keyDefault) slices.keyDefault = edges.value.keyDefault;
   if (enabled.value && active) {
-    const pressedEdges = mode.value === "auto" ? automaticEdges.value ?? edges.value.keyDefault : edges.value.keyActive;
+    const pressedEdges = mode.value === "auto" ? automaticEdges.value : edges.value.keyActive;
     if (pressedEdges) slices.keyActive = pressedEdges;
   }
   return {
-    id: "draft", name: name.value.trim(), color: color.value,
+    id: "draft", name: name.value.trim(), color: color.value ?? initialStyleColor(normal.value),
     images: { keyDefault: normal.value, keyActive: active },
-    appearance: { type: "image", ...(enabled.value ? { nineSlice: slices } : {}) }
+    appearance: { type: "image", ...(enabled.value ? { nineSlice: styleInsets(slices, mode.value === "auto" && !!active) } : {}) }
   };
 });
 const sample = computed(() => styleExample(styleData.value, "W", 80, 0));
 const valid = computed(() => !busy.value && !generating.value && normal.value && name.value.trim() &&
   (mode.value === "same" || styleData.value.images.keyActive));
+
+/** 別画面から戻ったとき、開くアニメーション中に移したフォーカスは奪わない。 */
+const restoreField = () => {
+  const active = document.activeElement;
+  const target = controls[returnTo.value].value;
+  if (!target || (active !== document.body && active !== target.closest(".el-dialog"))) return;
+  target.focus();
+};
 
 /** 応答が逆順で届いたとき、古い画像の結果を新しい試着に使わない。 */
 const generate = async () => {
@@ -106,11 +120,8 @@ const choose = async (id: string) => {
 
 /** 手動で調整した押下側だけ通常画像との連動を解除する。 */
 const adjusted = (draft: Edges) => {
-  const previous = styleData.value.appearance.nineSlice;
   edges.value.keyDefault = draft.keyDefault;
-  if (mode.value === "auto" && JSON.stringify(previous?.keyActive) !== JSON.stringify(draft.keyActive)) {
-    automaticEdges.value = draft.keyActive;
-  }
+  if (mode.value === "auto") automaticEdges.value = draft.keyActive;
   if (mode.value === "custom") edges.value.keyActive = draft.keyActive;
   adjusting.value = false;
 };
@@ -127,6 +138,7 @@ const save = async (newName = name.value.trim()) => {
     const result = await window.kemosikaApi.saveStyle({ style, automatic: mode.value === "auto" });
     if (result.kind === "conflict") {
       name.value = newName;
+      returnTo.value = "name";
       renaming.value = true;
     } else {
       store.images = result.images;
@@ -146,20 +158,22 @@ onBeforeUnmount(() => { request++; });
     :original="selecting === 'keyDefault' ? normal : mode === 'custom' ? separate : undefined"
     :reset="!!(selecting === 'keyDefault' ? normal : separate) && enabled"
     @close="normal ? selecting = undefined : emit('cancel')" @choose="choose" />
-  <StyleAdjust v-else-if="adjusting" :style-data="styleData" :pressed="pressed" @cancel="adjusting = false" @change="adjusted" />
+  <StyleAdjust v-else-if="adjusting" :style-data="styleData" :pressed="pressed"
+    :inherit-pressed="mode === 'auto' && !automaticEdges" @cancel="adjusting = false" @change="adjusted" />
   <StyleNameDialog v-else-if="renaming" :styles="styles" :style-data="styleData" :busy="busy"
     :error="error" @cancel="renaming = false; error = ''" @save="save" />
-  <EditorDialog v-else title="画像から作る" :width="920" :busy="busy" @cancel="emit('cancel')">
+  <EditorDialog v-else title="画像から作る" :width="920" :busy="busy" @opened="restoreField" @cancel="emit('cancel')">
     <template #tools>
       <label class="title" for="new-style">スタイル名</label>
-      <label class="studio-field title-input"><input id="new-style" v-model="name" :maxlength="maxStyleName" /></label>
+      <label class="studio-field title-input"><input id="new-style" ref="nameField" v-model="name" :maxlength="maxStyleName" /></label>
     </template>
     <div class="studio-group">
       <div v-if="error" class="studio-error" role="alert">{{ error }}</div>
       <div class="studio-split">
         <section>
           <header>通常
-            <button class="studio-button framed" :disabled="busy || generating" @click="selecting = 'keyDefault'">画像を変更</button>
+            <button ref="normalButton" class="studio-button framed" :disabled="busy || generating"
+              @click="returnTo = 'keyDefault'; selecting = 'keyDefault'">画像を変更</button>
           </header>
           <div class="asset"><img v-if="normal" :src="original(normal)" alt="通常画像" /></div>
         </section>
@@ -168,7 +182,8 @@ onBeforeUnmount(() => { request++; });
             <div class="studio-switch">
               <button :aria-pressed="mode === 'same'" :disabled="generating || busy" @click="mode = 'same'; error = ''">通常と同じ</button>
               <button :aria-pressed="mode === 'auto'" :disabled="generating || busy" @click="generate">自動</button>
-              <button :aria-pressed="mode === 'custom'" :disabled="generating || busy" @click="selecting = 'keyActive'">別の画像</button>
+              <button ref="pressedButton" :aria-pressed="mode === 'custom'" :disabled="generating || busy"
+                @click="returnTo = 'keyActive'; selecting = 'keyActive'">別の画像</button>
             </div>
           </header>
           <div class="asset">
@@ -186,7 +201,8 @@ onBeforeUnmount(() => { request++; });
           </div>
           <div class="color"><TextColor :targets="[sample]" compact @change="color = $event" /></div>
           <ElSwitch v-model="enabled" active-text="四隅を保つ" aria-label="四隅を保つ" />
-          <button class="studio-button framed" :disabled="!enabled || !normal || generating || busy" @click="adjusting = true">
+          <button ref="adjustButton" class="studio-button framed" :disabled="!enabled || !normal || generating || busy"
+            @click="returnTo = 'adjust'; adjusting = true">
             微調整<StudioIcon name="right" />
           </button>
         </header>

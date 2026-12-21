@@ -1,9 +1,10 @@
 /** Public rendering contract. IDs, input bindings and stored image names never cross the wire. */
-import type { KeyboardKeyData, MouseData, MouseState } from "./types";
+import type { DecorationData, KeyboardKeyData, MouseData, MouseState } from "./types";
 
 export type DisplayItem =
   | Omit<KeyboardKeyData, "codeMap" | "id" | "activationMode">
-  | Omit<MouseData, "id">;
+  | Omit<MouseData, "id">
+  | Omit<DecorationData, "id" | "name">;
 
 export type DisplayLayout = {
   width: number;

@@ -3,7 +3,7 @@
 import { computed, onUnmounted, provide, ref, shallowRef } from "vue";
 import type { DisplayFrame, DisplayLayout } from "@shared/browserDisplay";
 import { RECONNECT_MS, STALE_MS } from "@shared/browserDisplay";
-import type { LayoutItemData } from "@shared/types";
+import DecorationImage from "@/components/DecorationImage.vue";
 import KeyboardButton from "@/components/KeyboardButton.vue";
 import Mouse from "@/components/Mouse.vue";
 import { displayImageKey } from "@/composables/visualizer/useDisplayImage";
@@ -24,7 +24,7 @@ window.addEventListener("resize", () => {
   viewport.value = { w: innerWidth, h: innerHeight };
 }, { signal: lifetime.signal });
 
-const items = computed<LayoutItemData[]>(() => layout.value?.items.map((item, i) =>
+const items = computed(() => layout.value?.items.map((item, i) =>
   item.type === "key" ? { ...item, id: String(i), codeMap: [] } : { ...item, id: String(i) }
 ) ?? []);
 
@@ -161,6 +161,7 @@ onUnmounted(dispose);
       <template v-for="(item, i) in items" :key="i">
         <KeyboardButton v-if="item.type === 'key'" :key-data="item"
           :shift-pressed="frame.shifted.includes(i)" :is-down="frame.lit.includes(i)" />
+        <DecorationImage v-else-if="item.type === 'decoration'" :item="item" />
         <Mouse v-else :data="item" :states="frame.mouse" :motion="frame.motion" />
       </template>
     </div>

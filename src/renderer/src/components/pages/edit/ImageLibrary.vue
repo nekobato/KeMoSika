@@ -2,6 +2,7 @@
 /** 取り込み、閲覧、見本、四辺のリセット確認を1つのダイアログで扱う。 */
 import { computed, onBeforeUnmount, onMounted, ref } from "vue";
 import { getStoredImageSource } from "@shared/imageAssets";
+import type { ImageDimensions } from "@shared/keyAppearance";
 import type { LayoutItemImage } from "@shared/types";
 import { assetLabels, assetName } from "@/composables/edit/imageRequest";
 import { imageSize, readImage } from "@/composables/edit/imageLoading";
@@ -23,12 +24,13 @@ const props = defineProps<{
   upload?: boolean;
   initial?: LayoutItemImage;
 }>();
-const emit = defineEmits<{ close: []; choose: [id: string] }>();
+const emit = defineEmits<{ close: []; choose: [id: string]; place: [image: LayoutItemImage, size: ImageDimensions] }>();
 const store = useStore();
 const labels = computed(() => assetLabels(store.images));
 const picker = ref<HTMLInputElement>();
 const step = ref<"library" | "import" | "preview" | "reset" | "error">(props.upload ? "import" : "library");
 const selected = ref<LayoutItemImage>();
+const dimensions = ref<ImageDimensions>();
 const busy = ref(false);
 const failedName = ref("");
 const error = ref("");
@@ -46,7 +48,7 @@ const preview = async (image: LayoutItemImage) => {
   if (busy.value) return;
   busy.value = true;
   try {
-    await imageSize(getStoredImageSource(image.id));
+    dimensions.value = await imageSize(getStoredImageSource(image.id));
     if (!active) return;
     selected.value = image;
     step.value = "preview";
@@ -73,6 +75,7 @@ const uploadFile = async (file?: File) => {
     if (!active) return;
     selected.value = store.images.find(item => item.id === saved.id);
     if (!selected.value) throw new Error("画像一覧を開き直してください。");
+    if (props.browse) dimensions.value = await imageSize(getStoredImageSource(selected.value.id));
     step.value = "preview";
   } catch (cause) {
     error.value = cause instanceof Error && !cause.message.includes("Error invoking") ? cause.message :
@@ -135,12 +138,14 @@ onBeforeUnmount(() => { active = false; });
       </div>
       <div v-if="step === 'reset'" class="studio-info">元の画像に合わせた四辺の値がリセットされます。<br />もう一方の画像の設定は変わりません。</div>
       <div v-else-if="!browse" class="studio-info">{{ original === selected.id ? "現在と同じ画像です。設定は変わりません。" : "指定した画像だけを変更します。位置とサイズはそのままです。" }}</div>
-      <small v-else>ライブラリの画像を確認しています。レイアウトには追加されません。</small>
+      <small v-else>飾りは入力に反応しない画像です。飾りを含むレイアウトは対応版で開けます。</small>
     </div>
     <template #footer>
       <ElButton text @click="emit('close')">{{ step === "reset" ? "変更しない" : browse && step === "preview" ? "閉じる" : "キャンセル" }}</ElButton>
       <ElButton v-if="!busy && step === 'import'" @click="step = 'library'">ライブラリに戻る</ElButton>
       <ElButton v-else-if="!busy && step === 'error'" @click="step = 'library'">選び直す</ElButton>
+      <ElButton v-else-if="!busy && step === 'preview' && browse && selected && dimensions" type="primary"
+        @click="emit('place', selected, dimensions)">飾りとして置く</ElButton>
       <ElButton v-else-if="!busy && step === 'preview' && !browse" type="primary" @click="apply">この画像を使う</ElButton>
       <ElButton v-else-if="!busy && step === 'reset'" type="primary" @click="apply">画像を変更</ElButton>
     </template>

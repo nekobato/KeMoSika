@@ -44,8 +44,11 @@ export const projectLayout = (layout: LayoutData) => {
   };
 
   const items = layout.keys.map((item): DisplayItem => {
-    const { x, y, width, height, rotation, shadow } = item;
-    const geometry = { x, y, width, height, rotation, shadow };
+    const { x, y, width, height, rotation } = item;
+    if (item.type === "decoration") {
+      return { type: "decoration", x, y, width, height, rotation, image: asset(item.image) };
+    }
+    const geometry = { x, y, width, height, rotation, shadow: item.shadow };
     if (item.type === "mouse") {
       const { baseImageId, buttonLayers } = mouseImages(item);
       const buttonOverlays = {} as MouseData["buttonOverlays"];

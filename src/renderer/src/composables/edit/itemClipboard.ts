@@ -48,7 +48,7 @@ const cloneMouse = (item: MouseData): MouseData => ({
 });
 
 const cloneLayoutItem = (item: LayoutItemData): LayoutItemData =>
-  item.type === "key" ? cloneKeyboardKey(item) : cloneMouse(item);
+  item.type === "key" ? cloneKeyboardKey(item) : item.type === "mouse" ? cloneMouse(item) : { ...item };
 
 /**
  * Creates an editor-local item clipboard with independent snapshots and

@@ -3,11 +3,26 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { readFileSync } from "node:fs";
 import { gameLayout } from "../../../../main/fixtures/editorLayouts.ts";
-import { keyPresets, styledKey } from "../../../../shared/keyStyles.ts";
+import { initialStyleColor, keyPresets, styledKey, styleInsets } from "../../../../shared/keyStyles.ts";
 import { resolveKeySurface } from "../../../../shared/keyAppearance.ts";
 import { startTrial, canStyle, tryStyle } from "./styleTrial.ts";
 import { useEditSession } from "./useEditSession.ts";
 import type { LayoutData } from "@shared/types";
+
+test("N04: draft and saved auto images use the same guides until the pressed side is adjusted", () => {
+  const normal = { top: 12, right: 12, bottom: 12, left: 17 };
+  const draft = { keyDefault: normal };
+  const preview = styleInsets(draft, true);
+  assert.deepEqual(preview.keyActive, normal);
+  assert.notEqual(preview.keyActive, normal);
+  assert.equal("keyActive" in draft, false);
+  assert.equal(styleInsets(draft, false).keyActive, undefined);
+  const adjusted = { ...draft, keyActive: { ...normal, left: 18 } };
+  assert.equal(styleInsets({ ...adjusted, keyDefault: { ...normal, left: 22 } }, true).keyActive?.left, 18);
+  assert.equal(initialStyleColor("default_key_normal"), "#71D4FE");
+  assert.equal(initialStyleColor(keyPresets[2].images.keyDefault), keyPresets[2].color);
+  assert.equal(initialStyleColor("user-image"), "#173556");
+});
 
 test("N02: captured scope is all, WASD, W, one key in a mixed selection, or empty", () => {
   const layout = gameLayout();

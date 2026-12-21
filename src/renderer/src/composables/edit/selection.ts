@@ -30,12 +30,14 @@ export const selectItem = (
 
 /** 文字なしや同名の行でも入力先を確認できる表記を使う。 */
 export const itemName = (item: LayoutItemData): string => {
+  if (item.type === "decoration") return item.name;
   if (item.type === "mouse") return "マウス";
   return (item.text?.character ?? item.text?.normalCharacter)?.trim() || codeLabel(item.codeMap[0] ?? "");
 };
 
 /** 入力コードを表示名とは独立した手がかりにする。 */
 export const assignment = (item: LayoutItemData): string => {
+  if (item.type === "decoration") return "画像";
   if (item.type === "mouse") return "";
   return item.codeMap.map(codeLabel).join(item.activationMode === "all" ? " + " : " / ") || "未割り当て";
 };

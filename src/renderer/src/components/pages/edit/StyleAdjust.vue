@@ -1,7 +1,7 @@
 <script setup lang="ts">
 /** 作成中の通常・押下の四辺をまとめて調整する。決定まで親の設定は変更しない。 */
 import { computed, ref } from "vue";
-import type { KeyStyle } from "@shared/keyStyles";
+import { styleInsets, type KeyStyle } from "@shared/keyStyles";
 import type { KeyboardKeyAppearance, KeyboardKeyImageState, NineSliceInsets } from "@shared/types";
 import { initialInsets, insetLimit, type ImageDimensions } from "@shared/keyAppearance";
 import EditorDialog from "./EditorDialog.vue";
@@ -9,7 +9,7 @@ import InspectorNumber from "../config/InspectorNumber.vue";
 import SliceGuides from "./SliceGuides.vue";
 import StyleSample from "./StyleSample.vue";
 
-const props = defineProps<{ styleData: KeyStyle; pressed: boolean }>();
+const props = defineProps<{ styleData: KeyStyle; pressed: boolean; inheritPressed: boolean }>();
 type Edges = NonNullable<KeyboardKeyAppearance["nineSlice"]>;
 const emit = defineEmits<{ cancel: []; change: [result: Edges] }>();
 const states = [["keyDefault", "通常"], ["keyActive", "押したとき"]] as const;
@@ -19,17 +19,19 @@ const error = ref(false);
 const numeric = ref(false);
 const sizes = ref<Partial<Record<KeyboardKeyImageState, ImageDimensions>>>({});
 const draft = ref<Edges>({ ...props.styleData.appearance.nineSlice });
+if (props.inheritPressed) draft.value.keyActive = undefined;
+const preview = computed(() => styleInsets(draft.value, props.inheritPressed));
 const slot = computed(() => props.styleData.images[state.value] ? state.value : "keyDefault");
-const edges = computed(() => draft.value[slot.value]);
+const edges = computed(() => preview.value[slot.value]);
 const dimensions = computed(() => sizes.value[slot.value]);
 const sample = computed<KeyStyle>(() => ({
-  ...props.styleData, appearance: { type: "image", nineSlice: draft.value }
+  ...props.styleData, appearance: { type: "image", nineSlice: preview.value }
 }));
 
 /** 同じ画像を引き継ぐ場合は通常側の値だけを調整する。 */
 const ready = (size: ImageDimensions) => {
   sizes.value[slot.value] = size;
-  draft.value[slot.value] ??= initialInsets(size);
+  if (!edges.value) draft.value[slot.value] = initialInsets(size);
 };
 
 /** 単一の辺だけを整数にし、キャンセル可能なコピーに反映する。 */
