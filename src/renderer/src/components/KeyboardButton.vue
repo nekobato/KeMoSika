@@ -2,7 +2,7 @@
 import { computed, ref, watch } from "vue";
 import type { KeyboardKeyData } from "@shared/types";
 import { resolveKeyboardKeyCharacter } from "@/utils/keyText";
-import { resolveKeySurface } from "@shared/keyAppearance";
+import { keyLabelStyle, resolveKeySurface } from "@shared/keyAppearance";
 import { fitLabel } from "@/composables/edit/geometry";
 import KeyboardKeySurface from "./KeyboardKeySurface.vue";
 
@@ -52,15 +52,12 @@ const textStyle = computed(() => {
     return {};
   }
 
-  const textColor = props.keyData.text.color;
-  const isDefaultPressedText = props.isDown && !pressedSurface.value.imageId &&
-    textColor.trim().toLowerCase() === "#71d4fe";
   const style: Record<string, string> = {
     left: `${props.keyData.text.x}px`,
     top: `${props.keyData.text.y}px`,
     transform: `scale(${fitLabel(props.keyData.width, props.keyData.height, naturalSize.value.width, naturalSize.value.height)})`,
     fontSize: `${props.keyData.text.size}px`,
-    color: isDefaultPressedText ? "#17252d" : textColor
+    ...keyLabelStyle(props.keyData.text.color, props.isDown, pressedSurface.value.imageId)
   };
 
   const fontFamily = props.keyData.text.font?.trim();

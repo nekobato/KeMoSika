@@ -5,6 +5,7 @@ import {
   clampNineSliceInsets,
   draggedInset,
   createNineSliceStyle,
+  keyLabelStyle,
   normalizeKeyboardKeyAppearance,
   replaceKeyImage,
   resolveKeyAppearance,
@@ -17,6 +18,20 @@ const key: KeyboardKeyData = {
   images: { keyDefault: "", keyActive: "", keyLocked: "" }
 };
 const insets = { top: 8, right: 16, bottom: 8, left: 16 };
+
+test("default labels contrast with CSS and image pressed surfaces, including aliases", () => {
+  const color = "#71D4FE";
+  const skin = normalizeKeyboardKeyAppearance({ ...key, appearance: { type: "image" } });
+  const pressed = resolveKeySurface(skin, true).imageId;
+  assert.equal(pressed, "default_key_pressed");
+  assert.deepEqual(keyLabelStyle(color, false, pressed), { color });
+  assert.deepEqual(keyLabelStyle(color, true, pressed), { color: "#17252d" });
+  assert.deepEqual(keyLabelStyle(" #71d4fe ", true, ""), { color: "#17252d" });
+  assert.deepEqual(keyLabelStyle("#123456", true, pressed), { color: "#123456" });
+  const alias = keyLabelStyle(color, true, "a2");
+  assert.equal(alias.color, color);
+  assert.match(alias.textShadow ?? "", /#17252d/);
+});
 
 test("legacy defaults use CSS while custom skins keep image rendering", () => {
   for (const images of [key.images, { keyDefault: "key_default", keyActive: "key_active", keyLocked: "" }]) {
