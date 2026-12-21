@@ -4,7 +4,7 @@ import type {
   KeyboardKeyImageState,
   NineSliceInsets
 } from "./types";
-import { getStoredImageSource, resolveKeyboardKeyImages } from "./imageAssets.ts";
+import { DEFAULT_KEY_IMAGES, getStoredImageSource, resolveKeyboardKeyImages } from "./imageAssets.ts";
 
 export const MAX_NINE_SLICE_INSET = 100_000;
 export type ImageDimensions = { width: number; height: number };
@@ -12,6 +12,18 @@ export type ImageDimensions = { width: number; height: number };
 const standardImageIds = new Set([
   "", "key_default", "key_active", "default_key_normal", "default_key_pressed"
 ]);
+
+/** Keep the default cyan label legible without changing the saved text or custom colors. */
+export const keyLabelStyle = (
+  color: string, isDown: boolean, imageId: string
+): { color: string; textShadow?: string } => {
+  if (!isDown || color.trim().toLowerCase() !== "#71d4fe") return { color };
+  if (!imageId || imageId === DEFAULT_KEY_IMAGES.keyActive) return { color: "#17252d" };
+
+  // Archives and browser displays alias image IDs. Retain the chosen color on
+  // unknown backgrounds and outline it so matching fills cannot hide the label.
+  return { color, textShadow: "1px 0 #17252d, -1px 0 #17252d, 0 1px #17252d, 0 -1px #17252d" };
+};
 
 /** Materialize the legacy default before archive imports remap image IDs. */
 export const resolveKeyAppearance = (
